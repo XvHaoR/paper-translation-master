@@ -21,7 +21,8 @@ const PaperLoom={alive:true,windows:new Map(),pref:(key,fallback)=>prefs[key]??f
   Editing:{jobs:new Map()},Store:{key:s=>s.id,set:()=>{}},UI:{refreshTasks:()=>{}}};
 const Zotero={Promise:{delay:async()=>{}},getMainWindow:()=>null};
 """
-    source = setup + "\n".join((ROOT / "zotero/modules" / (name+".js")).read_text(encoding="utf-8") for name in modules)
+    source = setup + "\n".join((ROOT / "zotero/modules" / (name+".js")).read_text(encoding="utf-8")
+                               for name in ["localization", *modules])
     process = subprocess.run([node,"-"],input=source+"\n(async()=>{\n"+script+"\nconsole.log('runtime-test-complete');})().catch(e=>{console.error(e);process.exitCode=1;});",
                              text=True,encoding="utf-8",capture_output=True,timeout=30)
     assert process.returncode == 0, process.stderr

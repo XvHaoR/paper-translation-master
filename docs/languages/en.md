@@ -1,12 +1,12 @@
 # Paper Translation Master for Zotero
 
-[简体中文](../../README.md) · [English](en.md) · [日本語](ja.md) · [Español](es.md) · [Français](fr.md) · [Deutsch](de.md)
+[简体中文](../../README.md) · [繁體中文](zh-TW.md) · [English](en.md) · [日本語](ja.md) · [Español](es.md) · [Français](fr.md) · [Deutsch](de.md)
 
 Read a PDF alongside an editable transcript or a translation. Select a passage to return to its place in the PDF. If you remember a detail but have forgotten the title, search your library with a description and open the matching passage.
 
-## Install version 0.8.2
+## Install version 0.8.3
 
-1. Download the full package for your computer. The Mac package requires an Apple silicon Mac with macOS 14 or later. Both packages support Zotero 7–10. [Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.2/paper-translation-master-windows-x64-0.8.2.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.2/paper-translation-master-macos-arm64-0.8.2.zip)
+1. Download the full package for your computer. The Mac package requires an Apple silicon Mac with macOS 14 or later. Both packages support Zotero 7–10. [Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.3/paper-translation-master-windows-x64-0.8.3.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.3/paper-translation-master-macos-arm64-0.8.3.zip)
 2. Quit Zotero and unzip the package into a folder you intend to keep. Run `Install.cmd` on Windows or `Install.command` on macOS.
 3. In Zotero, open **Tools → Plugins**, use the gear menu to install the XPI from that folder, then restart. When upgrading, update both the runtime and the XPI.
 

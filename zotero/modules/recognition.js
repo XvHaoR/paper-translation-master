@@ -1,7 +1,7 @@
 "use strict";
 (() => {
   const PL = PaperLoom;
-  const labels = { layout: "直接解析 PDF", local: "本地 OCR", cloud: "飞桨云端 OCR", mineru: "MinerU 官方云端", "mineru-local": "MinerU 自部署" };
+  const labels = { layout: PL.t("直接解析 PDF"), local: PL.t("本地 OCR"), cloud: PL.t("飞桨云端 OCR"), mineru: PL.t("MinerU 官方云端"), "mineru-local": PL.t("MinerU 自部署") };
   PL.Recognition = {
     labels,
     populate(select) {
@@ -14,13 +14,13 @@
       }
     },
     destination(mode) {
-      return {cloud: "飞桨云端", mineru: "MinerU 官方云端", "mineru-local": "已配置的 MinerU 服务"}[mode];
+      return {cloud: PL.t("飞桨云端"), mineru: PL.t("MinerU 官方云端"), "mineru-local": PL.t("已配置的 MinerU 服务")}[mode];
     },
     defaultMode() {
       const mode = PL.pref("recognitionMode", "layout");
       return Object.hasOwn(labels, mode) ? mode : "layout";
     },
-    label(mode) { return labels[mode] || "旧版识别结果"; },
+    label(mode) { return labels[mode] || PL.t("旧版识别结果"); },
     service(mode) { return mode === "local" ? PL.LocalOCR : PL.Service; },
     autoPref(mode = this.defaultMode()) {
       return { layout: "unifiedAutoLayout", local: "unifiedAutoLocal", cloud: "unifiedAutoCloud", mineru: "unifiedAutoMinerU", "mineru-local": "unifiedAutoMinerUServer" }[mode];

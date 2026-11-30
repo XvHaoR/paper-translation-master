@@ -338,6 +338,19 @@ async function runUnifiedSmoke(legacy) {
     clickContent(tools.remove);
     await waitFor(() => !PL.ReaderAnnotations.list(state).some(entry => entry.key === note.key));
     check(!pdf.getAnnotations().some(item => item.key === note.key), "Clicking a saved translated mark reopens its tools and deletes it locally");
+    const previousStrings = PL.uiStrings;
+    await PL.loadLocale("zh-Hant-TW");
+    const traditional = PL.UI.settings(window);
+    try {
+      await waitFor(() => traditional.document.documentElement.getAttribute("lang") === "zh-TW");
+      check(traditional.document.getElementById("tab-model").textContent === "翻譯服務" &&
+        traditional.document.getElementById("testModel").textContent === "測試連線" &&
+        PL.t("批量翻译") === "批次翻譯" && PL.language() === "zh",
+        "Traditional Chinese dialog labels load independently of the translation target");
+    } finally {
+      traditional.close();
+      PL.uiStrings = previousStrings;
+    }
     if (reader.tabID) window.Zotero_Tabs.close(reader.tabID);
     await PL.Store.flush();
     await Zotero.DB.waitForTransaction();

@@ -55,6 +55,8 @@ def test_portable_xpi_preserves_upgrade_id_without_local_paths(release_tree):
         assert bool(config.get("unified")) == bool(release.get("unified"))
         assert "content/paper-layout.mjs" in bundle.namelist()
         assert "content/paper-reader.js" in bundle.namelist()
+        assert "modules/localization.js" in bundle.namelist()
+        assert json.loads(bundle.read("content/zh-TW.json"))["论文翻译大师"] == "論文翻譯大師"
         for name in bundle.namelist():
             release_builder.audit(name, bundle.read(name))
 

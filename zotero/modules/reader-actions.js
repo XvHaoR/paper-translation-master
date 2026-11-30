@@ -4,8 +4,8 @@
   PL.ReaderActions = {
     async dispatch(state, data) {
       state.lastBridgeAction = data?.type;
-      if (!PL.alive || !state.saved || !PL.ReaderSession.matches(state)) throw new Error("阅读窗口已更新，请重试");
-      if (!data || typeof data !== "object") throw new Error("阅读操作无效");
+      if (!PL.alive || !state.saved || !PL.ReaderSession.matches(state)) throw new Error(PL.t("阅读窗口已更新，请重试"));
+      if (!data || typeof data !== "object") throw new Error(PL.t("阅读操作无效"));
       if (data.type === "annotation-save") return PL.ReaderAnnotations.save(state, data);
       if (data.type === "reader-scroll") return PL.ScrollSync.fromReader(state,data);
       if (data.type === "selection-clear") {
@@ -15,11 +15,11 @@
       }
       if (data.type === "selection-locate") {
         if (state.mode !== "split") return false;
-        if (typeof data.selectionText !== "string" || data.selectionText.length>20000) throw new Error("选中文字过长");
+        if (typeof data.selectionText !== "string" || data.selectionText.length>20000) throw new Error(PL.t("选中文字过长"));
         return PL.ReaderUI.locate(state,{...data,highlight:"selection"});
       }
       if (data.type === "copy-latex") {
-        if (typeof data.text !== "string" || data.text.length > 100000) throw new Error("公式内容无效");
+        if (typeof data.text !== "string" || data.text.length > 100000) throw new Error(PL.t("公式内容无效"));
         Zotero.Utilities.Internal.copyTextToClipboard(data.text);
         return true;
       }
@@ -33,7 +33,7 @@
         }
         return PL.ReaderUI.locate(state, data);
       }
-      throw new Error("不支持的阅读操作");
+      throw new Error(PL.t("不支持的阅读操作"));
     },
   };
 })();

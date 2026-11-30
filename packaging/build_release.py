@@ -32,7 +32,7 @@ PUBLIC_DOCS = {"docs/INSTALLATION.md", "docs/RELEASING.md", "docs/READER_ARCHITE
                "docs/UNIFIED_EDITION.md", "docs/MIGRATION.md", "docs/MACOS.md"}
 SOURCE_SCRIPTS = {"scripts/build_cloud_bundle.py", "scripts/build_macos_bundle.py", "scripts/bundle_semantics.py", "scripts/install_unified.py"}
 PUBLIC_DOCS.add("docs/TUTORIAL.md")
-PUBLIC_DOCS.update(f"docs/languages/{language}.md" for language in ("en", "ja", "es", "fr", "de"))
+PUBLIC_DOCS.update(f"docs/languages/{language}.md" for language in ("zh-TW", "en", "ja", "es", "fr", "de"))
 PUBLIC_DOCS.update(f"docs/images/{figure}.png" for figure in (
     "recognition-methods", "library", "batch", "bilingual-reader", "edit-blocks", "semantic-search"))
 PRIVATE_PATTERNS = [

@@ -120,11 +120,11 @@
       if (!item.isRegularItem() && !(item.isAttachment() && item.attachmentContentType === "application/pdf")) return "";
       const state = this.stateForItem(item, kind);
       if (kind === "ocr" && state === "ready" && Object.values(this.records)
-        .some(record => (record.itemID === item.id || record.parentID === item.id) && record.ocr?.needsReview)) return "已识别 · 待核对";
+        .some(record => (record.itemID === item.id || record.parentID === item.id) && record.ocr?.needsReview)) return PL.t("已识别 · 待核对");
       if (kind === "translate" && state === "ready" && Object.values(this.records).some(record =>
-        (record.itemID === item.id || record.parentID === item.id) && PL.Editing?.stale(record))) return "原文已修改";
-      return ({ processing: kind === "ocr" ? "识别中…" : "翻译中…", queued: "排队中", failed: "失败 · 可重试",
-        ready: kind === "ocr" ? "已 OCR" : "已翻译", missing: "待下载", pending: kind === "ocr" ? "未 OCR" : "未翻译" })[state];
+        (record.itemID === item.id || record.parentID === item.id) && PL.Editing?.stale(record))) return PL.t("原文已修改");
+      return ({ processing: kind === "ocr" ? PL.t("识别中…") : PL.t("翻译中…"), queued: PL.t("排队中"), failed: PL.t("失败 · 可重试"),
+        ready: kind === "ocr" ? PL.t("已 OCR") : PL.t("已翻译"), missing: PL.t("待下载"), pending: kind === "ocr" ? PL.t("未 OCR") : PL.t("未翻译") })[state];
     },
     async saved(source, kind, language = PL.language(), hash) {
       const record = this.get(source);

@@ -2,7 +2,7 @@
   "name": "论文翻译大师",
   "slug": "paper-translation-master",
   "runtimeDirectory": "PaperTranslationMasterUnified",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "localOnly": false,
   "semanticSearch": true,
   "minimumExportSchema": 13,
@@ -11,12 +11,9 @@
   "prerelease": false,
   "cpuInstaller": false,
   "changes": [
-    "默认使用本地 OCR 时，工具栏支持手动预热和关闭。单篇及批量任务完成后按设置的空闲时间释放模型。",
-    "新增 MinerU 官方云端和自部署识别，支持段落定位、图表、公式与可编辑的识别结果。",
-    "外文原文划词可创建 Zotero PDF 批注，译文批注保存在相应译文。",
-    "识别后自动建立语义索引，检索结果展示中英标题和命中段落。",
-    "可拖动识别块，保存后译文随排版同步，文字修改可逐段补译。",
-    "单篇快捷识别与翻译、独立的每篇阅读模式，改善翻译和 OCR 的故障恢复。"
+    "修复 Windows 翻译后台在 Zotero 启动后开启系统代理时可能出现的 WinError 10054，同时覆盖标题和全文翻译。",
+    "插件菜单、设置、批量窗口、阅读器工具栏及语义检索支持繁体中文，随 Zotero 语言切换。新增繁體中文安裝說明。",
+    "整合阅读器模式切换、批量筛选与状态进度、设置和本地工作台的改进。"
   ],
   "unified": true,
   "cloudPreview": false

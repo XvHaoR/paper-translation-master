@@ -5,9 +5,9 @@
   PL.UI = {
     registerColumns() {
       this.columns = [
-        ["ocrStatus", "OCR 状态", "100", item => PL.Store.label(item, "ocr")],
-        ["translationStatus", "翻译状态", "100", item => PL.Store.label(item, "translate")],
-        ["translatedTitle", "翻译标题", "260", item => PL.TitleTranslations.column(item)],
+        ["ocrStatus", PL.t("OCR 状态"), "100", item => PL.Store.label(item, "ocr")],
+        ["translationStatus", PL.t("翻译状态"), "100", item => PL.Store.label(item, "translate")],
+        ["translatedTitle", PL.t("翻译标题"), "260", item => PL.TitleTranslations.column(item)],
       ].map(([dataKey, label, width, dataProvider]) => Zotero.ItemTreeManager.registerColumn({
         dataKey, label, pluginID: PL.id,
         // Zotero's item tree still uses defaultIn for initial visibility even
@@ -36,34 +36,34 @@
         if (!parent) return;
         const root = doc.createXULElement("menu");
         root.id = id;
-        root.setAttribute("label", PL.name || "论文翻译大师");
+        root.setAttribute("label", PL.name || PL.t("论文翻译大师"));
         const popup = doc.createXULElement("menupopup");
         root.append(popup);
-        menuitem(popup, "OCR 当前论文", () => PL.Tasks.selected(window, "ocr"));
-        menuitem(popup, "翻译当前论文（含标题）", () => PL.Tasks.selected(window, "translate"));
-        menuitem(popup, "OCR 并翻译当前论文（含标题）", () => PL.Tasks.selected(window, "ocr-translate"));
-        menuitem(popup, "仅翻译当前标题", () => PL.Tasks.selected(window, "translate-title"));
+        menuitem(popup, PL.t("OCR 当前论文"), () => PL.Tasks.selected(window, "ocr"));
+        menuitem(popup, PL.t("翻译当前论文（含标题）"), () => PL.Tasks.selected(window, "translate"));
+        menuitem(popup, PL.t("OCR 并翻译当前论文（含标题）"), () => PL.Tasks.selected(window, "ocr-translate"));
+        menuitem(popup, PL.t("仅翻译当前标题"), () => PL.Tasks.selected(window, "translate-title"));
         popup.append(doc.createXULElement("menuseparator"));
-        menuitem(popup, "清除 OCR 结果（保留 PDF 和译文）", () => PL.Tasks.selected(window, "clear-ocr"));
-        menuitem(popup, "删除当前语言译文（保留 PDF 和 OCR）", () => PL.Tasks.selected(window, "clear-translation"));
-        menuitem(popup, "查看 OCR 版本", () => PL.Tasks.selected(window, "open-ocr"));
-        menuitem(popup, "查看已保存译文", () => PL.Tasks.selected(window, "open-translation"));
+        menuitem(popup, PL.t("清除 OCR 结果（保留 PDF 和译文）"), () => PL.Tasks.selected(window, "clear-ocr"));
+        menuitem(popup, PL.t("删除当前语言译文（保留 PDF 和 OCR）"), () => PL.Tasks.selected(window, "clear-translation"));
+        menuitem(popup, PL.t("查看 OCR 版本"), () => PL.Tasks.selected(window, "open-ocr"));
+        menuitem(popup, PL.t("查看已保存译文"), () => PL.Tasks.selected(window, "open-translation"));
         if (options) {
           popup.append(doc.createXULElement("menuseparator"));
-          menuitem(popup, "批量 OCR…", () => PL.BatchPicker.open(window, "ocr"));
-          menuitem(popup, "批量翻译…", () => PL.BatchPicker.open(window, "translate"));
-          const automatic = menuitem(popup, "新文献添加后自动 OCR", () => {
+          menuitem(popup, PL.t("批量 OCR…"), () => PL.BatchPicker.open(window, "ocr"));
+          menuitem(popup, PL.t("批量翻译…"), () => PL.BatchPicker.open(window, "translate"));
+          const automatic = menuitem(popup, PL.t("新文献添加后自动 OCR"), () => {
             PL.setPref(PL.Tasks.autoPref(), !PL.pref(PL.Tasks.autoPref(), false));
             automatic.setAttribute("checked", String(PL.pref(PL.Tasks.autoPref(), false)));
           }, { type: "checkbox", checked: String(PL.pref(PL.Tasks.autoPref(), false)), autocheck: "false" });
           popup.addEventListener("popupshowing", () => {
             automatic.setAttribute("checked", String(PL.pref(PL.Tasks.autoPref(), false)));
             const target = PL.config.unified ? PL.Recognition.destination(PL.Recognition.defaultMode())
-              : PL.Tasks.autoPref() === "cloudAutoOCR" ? "飞桨云端" : null;
-            automatic.setAttribute("label", target ? `新文献自动提交到${target}识别` : "新文献添加后自动识别");
+              : PL.Tasks.autoPref() === "cloudAutoOCR" ? PL.t("飞桨云端") : null;
+            automatic.setAttribute("label", target ? PL.t`新文献自动提交到${target}识别` : PL.t("新文献添加后自动识别"));
           });
           if (PL.config.unified) {
-            const localControl = menuitem(popup, "预热本地 OCR", () => PL.LocalOCRControl.toggle(window));
+            const localControl = menuitem(popup, PL.t("预热本地 OCR"), () => PL.LocalOCRControl.toggle(window));
             localControl.id = "paperloom-local-ocr-control";
             localControl.hidden = PL.Recognition.defaultMode() !== "local";
             popup.addEventListener("popupshowing", () => {
@@ -75,11 +75,11 @@
               localControl.disabled = !!disabled;
             });
           } else {
-            menuitem(popup, "启动识别服务", () => PL.Service.ensure());
-            menuitem(popup, "停止插件启动的服务", () => PL.Service.stop());
+            menuitem(popup, PL.t("启动识别服务"), () => PL.Service.ensure());
+            menuitem(popup, PL.t("停止插件启动的服务"), () => PL.Service.stop());
           }
-          menuitem(popup, "设置…", () => this.settings(window));
-          if (PL.config.semanticSearch) menuitem(popup, "按内容找论文…", () => PL.SemanticSearch.open(window));
+          menuitem(popup, PL.t("设置…"), () => this.settings(window));
+          if (PL.config.semanticSearch) menuitem(popup, PL.t("按内容找论文…"), () => PL.SemanticSearch.open(window));
         }
         parent.append(root);
         nodes.push(root);
@@ -94,12 +94,12 @@
       if (itemsToolbar) {
         const batchGroup = doc.createElementNS(XHTML, "div");
         batchGroup.id = "paperloom-batch-toolbar";
-        const actions = [["ocr",PL.config.unified ? "批量识别" : "批量 OCR"],["translate","批量翻译"]];
-        if (PL.config.semanticSearch) actions.unshift(["semantic", "按内容找论文"]);
+        const actions = [["ocr",PL.config.unified ? PL.t("批量识别") : PL.t("批量 OCR")],["translate",PL.t("批量翻译")]];
+        if (PL.config.semanticSearch) actions.unshift(["semantic", PL.t("按内容找论文")]);
         for (const [kind,label] of actions) {
           const button = doc.createElementNS(XHTML,"button");
           button.id = `paperloom-batch-${kind}`; button.textContent = label;
-          button.title = kind === "semantic" ? "搜索论文标题、摘要和已保存的识别段落" : "打开论文列表，勾选要处理的论文后再开始；不会立即执行任务";
+          button.title = kind === "semantic" ? PL.t("搜索论文标题、摘要和已保存的识别段落") : PL.t("打开论文列表，勾选要处理的论文后再开始；不会立即执行任务");
           button.addEventListener("click", PL.run(window, () =>
             kind === "semantic" ? PL.SemanticSearch.open(window) : PL.BatchPicker.open(window, kind)));
           batchGroup.append(button);
@@ -121,7 +121,7 @@
         label.setAttribute("aria-live", "polite");
         const progress = doc.createElementNS(XHTML, "progress");
         progress.id = "paperloom-startup-progress";
-        progress.setAttribute("aria-label", "OCR 服务启动进度");
+        progress.setAttribute("aria-label", PL.t("OCR 服务启动进度"));
         const tasks = doc.createElementNS(XHTML, "span");
         tasks.id = "paperloom-task-status";
         group.append(button, label, progress, tasks);
@@ -157,7 +157,7 @@
           continue;
         }
         const [text, hint, disabled] = unified ? PL.LocalOCRControl.status() :
-          [state.phase === "ready" ? "OCR已就绪" : state.phase === "failed" ? "重试启动" : "启动OCR", state.message, loading];
+          [state.phase === "ready" ? PL.t("OCR已就绪") : state.phase === "failed" ? PL.t("重试启动") : PL.t("启动OCR"), state.message, loading];
         button.textContent = text;
         button.disabled = !!disabled;
         button.title = hint;
@@ -175,19 +175,19 @@
       const task = PL.Tasks.active;
       const running = PL.Tasks.running || (task ? [task] : []);
       const batch = task ? task.batch : [...PL.Tasks.batches.values()].find(batch=>!batch.finished) || PL.Tasks.lastBatch;
-      const taskLabel = kind => ({ocr: "OCR", title: "标题翻译", translate: "翻译"})[kind];
+      const taskLabel = kind => ({ocr: "OCR", title: PL.t("标题翻译"), translate: PL.t("翻译")})[kind];
       for (const window of PL.windows.keys()) {
         const node = window.document.getElementById("paperloom-task-status");
         if (!node) continue;
         node.hidden = !task && !PL.Tasks.queue.length && !batch;
-        const progress = batch ? `批量 ${taskLabel(batch.kind)} ${batch.done}/${batch.total}` : "";
-        node.textContent = task ? `${progress || taskLabel(task.kind)} · ${task.message || "处理中…"}${PL.Tasks.queue.length ? ` · 等待 ${PL.Tasks.queue.length} 篇` : ""}`
-          : batch ? `${progress} · ${batch.finished ? "完成" : "等待处理"} · 成功 ${batch.success}${batch.failed ? ` · 失败 ${batch.failed}` : ""}${batch.skipped ? ` · 跳过 ${batch.skipped}` : ""}` : "";
+        const progress = batch ? PL.t`批量 ${taskLabel(batch.kind)} ${batch.done}/${batch.total}` : "";
+        node.textContent = task ? `${progress || taskLabel(task.kind)} · ${task.message || PL.t("处理中…")}${PL.Tasks.queue.length ? PL.t` · 等待 ${PL.Tasks.queue.length} 篇` : ""}`
+          : batch ? PL.t`${progress} · ${batch.finished ? PL.t("完成") : PL.t("等待处理")} · 成功 ${batch.success}${batch.failed ? PL.t` · 失败 ${batch.failed}` : ""}${batch.skipped ? PL.t` · 跳过 ${batch.skipped}` : ""}` : "";
         if (running.length > 1) node.textContent = running.map(task => {
           const batch = task.batch;
           const label = taskLabel(task.kind);
-          return `${batch ? `批量 ${label} ${batch.done}/${batch.total}` : label} · ${task.message || "处理中…"}`;
-        }).join(" ｜ ") + (PL.Tasks.queue.length ? ` · 等待 ${PL.Tasks.queue.length} 篇` : "");
+          return `${batch ? PL.t`批量 ${label} ${batch.done}/${batch.total}` : label} · ${task.message || PL.t("处理中…")}`;
+        }).join(" ｜ ") + (PL.Tasks.queue.length ? PL.t` · 等待 ${PL.Tasks.queue.length} 篇` : "");
         node.title = [node.textContent,...running.map(task => task.source.getField("title"))].filter(Boolean).join("\n");
       }
       PL.ReaderUI.refresh();
@@ -201,9 +201,9 @@
       return this.settingsWindow;
     },
     async applyLocal(values) {
-      if (PL.Tasks.active || PL.Tasks.queue.length) throw new Error("请等当前文献处理完成后再修改设置");
+      if (PL.Tasks.active || PL.Tasks.queue.length) throw new Error(PL.t("请等当前文献处理完成后再修改设置"));
       if ("localOCRIdleMinutes" in values && (!Number.isInteger(values.localOCRIdleMinutes) ||
-          values.localOCRIdleMinutes < 1 || values.localOCRIdleMinutes > 120)) throw new Error("空闲释放时间请填写 1 至 120 的整数分钟");
+          values.localOCRIdleMinutes < 1 || values.localOCRIdleMinutes > 120)) throw new Error(PL.t("空闲释放时间请填写 1 至 120 的整数分钟"));
       if (PL.config.cloudPreview || (PL.config.localHTMLPreview && PL.config.localRuntimeDescriptor)) {
         values = Object.fromEntries(Object.entries(values).filter(([key]) => !["projectRoot","pythonPath","backend"].includes(key)));
       }

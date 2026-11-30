@@ -54,19 +54,19 @@ export class ReaderAnnotations {
       const tools = this.tools = this.doc.createElement("div");
       tools.className = "pl-annotation-tools";
       tools.setAttribute("role", "group");
-      tools.setAttribute("aria-label", "划词批注");
+      tools.setAttribute("aria-label", this.text("划词批注"));
       tools.addEventListener("mousedown", event => event.preventDefault());
       for (const [name, note] of [["高亮", false], ["批注", true]]) {
         const button = this.doc.createElement("button");
         button.type = "button";
-        button.textContent = name;
+        button.textContent = this.text(name);
         button.addEventListener("click", event => {
           if (event.isTrusted) this.save(note);
         });
         tools.append(button);
       }
       this.remove = this.doc.createElement("button");
-      this.remove.type = "button"; this.remove.textContent = "删除高亮与批注"; this.remove.hidden = true;
+      this.remove.type = "button"; this.remove.textContent = this.text("删除高亮与批注"); this.remove.hidden = true;
       this.remove.addEventListener("click", event => { if (event.isTrusted) this.save(false, true); });
       tools.append(this.remove);
       this.status = this.doc.createElement("span");
@@ -81,7 +81,7 @@ export class ReaderAnnotations {
       const previous = scope && this.marks?.find(mark => mark.scope === scope && mark.block === data.block
         && JSON.stringify(data.target ? mark.target : mark.source) === JSON.stringify(data.target || data.source));
       this.remove.hidden = !previous;
-      if (!this.pending) this.status.textContent = previous?.comment || (data.target ? "仅保存到译文" : data.localSource ? "仅保存到识别文本" : "");
+      if (!this.pending) this.status.textContent = previous?.comment || this.text(data.target ? "仅保存到译文" : data.localSource ? "仅保存到识别文本" : "");
       for (const button of this.tools.querySelectorAll("button")) button.disabled = this.pending || !(data.source || data.target);
     }
     const bounds = range.getBoundingClientRect(), {offsetWidth, offsetHeight} = this.tools;
@@ -99,7 +99,7 @@ export class ReaderAnnotations {
     const selection = this.selection;
     this.pending = true;
     for (const button of this.tools.querySelectorAll("button")) button.disabled = true;
-    this.status.textContent = "正在保存…";
+    this.status.textContent = this.text("正在保存…");
     try {
       const result = await this.actor.sendQuery("action", {...selection, type: "annotation-save", note, remove});
       if (this.destroyed) return;
@@ -108,18 +108,22 @@ export class ReaderAnnotations {
         this.win.getSelection()?.removeAllRanges(); this.hide(); return;
       }
       if (this.selection === selection) {
-        this.status.textContent = result?.canceled ? "" : selection.target ? "已保存到译文" : selection.localSource ? "已保存到识别文本" : "已保存到 PDF 批注";
+        this.status.textContent = result?.canceled ? "" : this.text(selection.target ? "已保存到译文" : selection.localSource ? "已保存到识别文本" : "已保存到 PDF 批注");
         this.saved = !result?.canceled;
       }
     } catch (error) {
-      if (!this.destroyed && this.selection === selection) this.status.textContent = error.message || "批注保存失败";
+      if (!this.destroyed && this.selection === selection) this.status.textContent = error.message || this.text("批注保存失败");
     } finally {
       this.pending = false;
       if (!this.destroyed && this.selection && this.selection !== selection) {
-        this.status.textContent = this.selection.target ? "仅保存到译文" : this.selection.localSource ? "仅保存到识别文本" : "";
+        this.status.textContent = this.text(this.selection.target ? "仅保存到译文" : this.selection.localSource ? "仅保存到识别文本" : "");
       }
       if (this.tools) for (const button of this.tools.querySelectorAll("button")) button.disabled = !(this.selection?.source || this.selection?.target) || this.saved;
     }
+  }
+  text(value) {
+    const strings = this.actor.uiStrings;
+    return strings && Object.hasOwn(strings, value) ? strings[value] : value;
   }
   installStyle() {
     if (this.style) return;

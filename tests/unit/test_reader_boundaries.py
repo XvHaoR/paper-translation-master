@@ -21,7 +21,8 @@ const Zotero={logError:()=>{},Utilities:{Internal:{copyTextToClipboard:text=>{Zo
 function frame(name){const global={documentURI:{scheme:'file',spec:'file:///'+name}};
   return {currentURI:global.documentURI,browsingContext:{id:name,currentWindowGlobal:global}};}
 """
-    source = setup + "\n".join((ROOT / f"zotero/modules/{module}.js").read_text(encoding="utf-8") for module in modules)
+    source = setup + "\n".join((ROOT / f"zotero/modules/{module}.js").read_text(encoding="utf-8")
+                               for module in ["localization", *modules])
     result = subprocess.run([node, "-"], input=source + "\n(async()=>{\n" + body + "\n})().catch(error=>{console.error(error);process.exitCode=1;});",
                             encoding="utf-8", text=True, capture_output=True)
     assert result.returncode == 0, result.stderr

@@ -1,6 +1,6 @@
 # 本地 OCR 引擎与历史版本安装
 
-0.8.2 用户请先安装对应平台的完整包。本页的 Windows GPU／CPU 安装器为可选的本地 OCR 引擎。插件使用 0.8.2 完整包内的 XPI。[当前安装与使用教程](TUTORIAL.md)
+0.8.3 用户请先安装对应平台的完整包。本页的 Windows GPU／CPU 安装器为可选的本地 OCR 引擎。插件使用 0.8.3 完整包内的 XPI。[当前安装与使用教程](TUTORIAL.md)
 
 0.6.0 云端版：下载[Windows 完整包](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.6.0/paper-translation-master-cloud-windows-x64-0.6.0.zip)，解压并运行 Install-Cloud.cmd，安装包内 XPI，重启后填写 [AI Studio Access Token](https://aistudio.baidu.com/account/accessToken)。无需本机模型；PDF 会上传至飞桨。
 
@@ -26,7 +26,7 @@ GPU 安装器暂不自动支持 RTX 50 系列、AMD／Intel GPU。CPU 版不使�
 
 ### 通过安装器安装的用户
 
-关闭 Zotero 和旧安装窗口，运行对应的 `-r1` 安装器，继续选择原安装目录以复用模型、下载缓存和工作区。完成后重新打开 Zotero，在设置中检测引擎并保存。已经安装 0.8.2 插件的用户可以直接使用现有 XPI。
+关闭 Zotero 和旧安装窗口，运行对应的 `-r1` 安装器，继续选择原安装目录以复用模型、下载缓存和工作区。完成后重新打开 Zotero，在设置中检测引擎并保存。如果已安装当前插件，可以继续使用现有 XPI。
 
 ### 已配置源码／WSL 环境的用户
 

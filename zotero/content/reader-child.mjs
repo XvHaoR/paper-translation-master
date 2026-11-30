@@ -53,6 +53,7 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
         }
         this.attempts = 0;
         this.cancelRetry();
+        this.uiStrings = config.uiStrings;
         this.bridgeState("ready");
         // Appearance is optional; an invalid style must not disable actions.
         try { this.applyView(config.view || {}); this.applyStyle(config.css || ""); }

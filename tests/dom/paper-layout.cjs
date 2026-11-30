@@ -130,6 +130,7 @@ test('reader-toolbar-rerender', () => {
   const reader = {itemID: 1, _window: window, _iframeWindow: window};
   window.Zotero = {Items: {get: () => ({attachmentContentType: 'application/pdf'})}};
   window.PaperLoom = {alive: true, pref: () => '0.5', run: (_window, callback) => callback};
+  window.eval(fs.readFileSync(path.join(root, 'zotero/modules/localization.js'), 'utf8'));
   window.eval(fs.readFileSync(path.join(root, 'zotero/modules/reader.js'), 'utf8'));
   const ui = window.PaperLoom.ReaderUI;
   const activated = [];
@@ -150,6 +151,35 @@ test('reader-toolbar-rerender', () => {
   }
   assert.deepEqual(activated, ['split', 'ocr', 'original']);
   view.window.close();
+});
+
+test('traditional-ui', async () => {
+  const script = fs.readFileSync(path.join(root, 'zotero/modules/localization.js'), 'utf8');
+  const strings = fs.readFileSync(path.join(root, 'zotero/content/zh-TW.json'), 'utf8');
+  for (const file of ['settings', 'batch', 'semantic']) {
+    const window = new JSDOM(fs.readFileSync(path.join(root, 'zotero/content', file + '.xhtml'), 'utf8'),
+      {contentType: 'application/xhtml+xml', runScripts: 'outside-only'}).window;
+    const doc = window.document;
+    window.PaperLoom = {rootURI: 'file:///'};
+    window.Zotero = {File: {getResourceAsync: async () => strings}};
+    window.eval(script);
+    const addon = window.PaperLoom;
+    const label = doc.getElementById(file === 'semantic' ? 'search' : 'close');
+    const original = label.textContent;
+    await addon.loadLocale('zh-CN');
+    addon.localizeDialog(doc);
+    assert.equal(label.textContent, original);
+    await addon.loadLocale('zh-Hant-TW');
+    addon.localizeDialog(doc);
+    assert.equal(label.textContent, original === '关闭' ? '關閉' : '語意搜尋');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'zh-TW');
+    const paperTitle = '简体标题 {1}';
+    assert.equal(addon.t`PDF 第 ${7} 页`, 'PDF 第 7 頁');
+    assert.equal(addon.t`未收錄的介面訊息：${paperTitle}`, '未收錄的介面訊息：简体标题 {1}');
+    await addon.loadLocale('en-US');
+    assert.equal(addon.t('关闭'), '关闭');
+    window.close();
+  }
 });
 
 (async()=>{

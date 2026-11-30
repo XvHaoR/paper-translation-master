@@ -104,7 +104,8 @@
       if (!library) throw new Error("请先在 Zotero 选中一个文献库");
       const existing = this.windows.get(owner);
       if (existing && !existing.closed) { existing.focus(); return; }
-      const args = {owner, library, controller: this}; args.wrappedJSObject = args;
+      const args = {owner, library, controller: this, t: PL.t, localizeDialog: PL.localizeDialog};
+      args.wrappedJSObject = args;
       const dialog = owner.openDialog("chrome://paperloom/content/semantic.xhtml", "paperloom-semantic",
         "chrome,dialog=no,resizable,centerscreen,width=940,height=720", args);
       this.windows.set(owner, dialog);

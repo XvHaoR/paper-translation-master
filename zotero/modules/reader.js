@@ -44,7 +44,7 @@
         reader = Zotero.Reader._readers.find(value => value.itemID === source.id && !value._isTabClosed);
         if (!reader) await Zotero.Promise.delay(50);
       }
-      if (!reader) throw new Error("PDF 阅读标签页未能恢复，请关闭该标签页后重新打开");
+      if (!reader) throw new Error(PL.t("PDF 阅读标签页未能恢复，请关闭该标签页后重新打开"));
       await this.ready(reader);
       return reader;
     },
@@ -55,7 +55,7 @@
           await reader._initPromise;
           await reader._internalReader?._primaryView?.initializedPromise;
         })(), new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error("PDF 阅读器加载超时，请关闭该标签页后重新打开；原文件未修改")), 30000);
+          timer = setTimeout(() => reject(new Error(PL.t("PDF 阅读器加载超时，请关闭该标签页后重新打开；原文件未修改"))), 30000);
         })]);
       }
       finally { clearTimeout(timer); }
@@ -83,13 +83,13 @@
       state.controls = controls;
       controls.className = "paperloom-reader-controls";
       controls.setAttribute("role","group");
-      controls.setAttribute("aria-label","阅读模式");
+      controls.setAttribute("aria-label",PL.t("阅读模式"));
       // Moving focus into the custom toolbar causes a React redraw before
       // pointerup. Keep mouse focus in the reader; keyboard activation still
       // uses the buttons' normal click event.
       controls.addEventListener("pointerdown", event => { event.preventDefault(); event.stopPropagation(); });
       controls.addEventListener("mousedown", event => event.preventDefault());
-      for (const [mode, label] of [["original", "原文"], ["split", "对照"], ["ocr", "解析"]]) {
+      for (const [mode, label] of [["original", PL.t("原文")], ["split", PL.t("对照")], ["ocr", PL.t("解析")]]) {
         const button = doc.createElement("button");
         button.type = "button";
         button.className = "paperloom-mode-button";
@@ -108,14 +108,14 @@
       swap.textContent = "⇄";
       swap.className = "paperloom-swap-button";
       swap.type = "button";
-      swap.title = "交换 PDF 与阅读面板的位置";
-      swap.setAttribute("aria-label", "交换左右窗口");
+      swap.title = PL.t("交换 PDF 与阅读面板的位置");
+      swap.setAttribute("aria-label", PL.t("交换左右窗口"));
       swap.disabled = state.mode !== "split";
       swap.addEventListener("click", () => this.swap(reader));
       controls.append(swap);
       append(controls);
     },
-    modeLabel(mode) { return ({ original: "显示原始 PDF", split: "并排显示 PDF 和译文，尚无译文时显示解析原文", ocr: "显示解析后的原文" })[mode]; },
+    modeLabel(mode) { return ({ original: PL.t("显示原始 PDF"), split: PL.t("并排显示 PDF 和译文，尚无译文时显示解析原文"), ocr: PL.t("显示解析后的原文") })[mode]; },
     createPane(state) { PL.ReaderPanel.create(state); },
     async setMode(reader, mode, { kind, saved } = {}) {
       if (!["original", "split", "ocr"].includes(mode)) return;
@@ -146,7 +146,7 @@
         this.createPane(state);
         if (!state.frame) {
           state.message.hidden = false;
-          state.message.textContent = "正在打开已保存的内容…";
+          state.message.textContent = PL.t("正在打开已保存的内容…");
         }
         if (waitForPDF) await this.ready(reader);
         if (state.loadRequest !== request) return;
@@ -169,8 +169,8 @@
         state.kind = kind;
         state.message.hidden = false;
         state.message.textContent = kind === "ocr"
-          ? "这篇文献还没有可打开的解析原文。点击「识别 / 重试」即可生成。"
-          : "这篇文献还没有可打开的译文。点击「翻译」即可使用已保存的解析原文生成译文。";
+          ? PL.t("这篇文献还没有可打开的解析原文。点击「识别 / 重试」即可生成。")
+          : PL.t("这篇文献还没有可打开的译文。点击「翻译」即可使用已保存的解析原文生成译文。");
         this.refresh();
       }
       catch (error) {
@@ -189,7 +189,7 @@
       this.createPane(state);
       const path = await saved.attachment.getFilePathAsync();
       if (state.loadRequest !== request) return;
-      if (!path) throw new Error("保存的文档尚未下载，请先在 Zotero 中下载附件");
+      if (!path) throw new Error(PL.t("保存的文档尚未下载，请先在 Zotero 中下载附件"));
       const uri = Services.io.newFileURI(Zotero.File.pathToFile(path)).spec;
       const replaceFrame = state.uri !== uri || !state.frame;
       let schema = state.exportSchema;
@@ -219,7 +219,7 @@
         frame.setAttribute("maychangeremoteness", "true");
         frame.setAttribute("disableglobalhistory", "true");
         frame.setAttribute("messagemanagergroup", "basicViewer");
-        frame.setAttribute("title", kind === "ocr" ? "解析 文献" : "已保存译文");
+        frame.setAttribute("title", kind === "ocr" ? PL.t("解析 文献") : PL.t("已保存译文"));
         state.content.append(frame);
         frame.browsingContext.sandboxFlags &= ~0x80;
         state.frame = frame;
@@ -318,7 +318,7 @@
         state.frame?.remove();
         state.frame = null; state.saved = null; state.uri = null;
         state.message.hidden = false;
-        state.message.textContent = "旧解析结果已清除。点击「解析 / 重试」将重新解析。";
+        state.message.textContent = PL.t("旧解析结果已清除。点击「解析 / 重试」将重新解析。");
       }
     },
     releaseTranslation(source, language) {
@@ -327,7 +327,7 @@
         this.unbindFrame(state); this.clearHighlight(state);
         state.frame?.remove(); state.frame = null; state.saved = null; state.uri = null;
         state.message.hidden = false;
-        state.message.textContent = "译文已删除。解析 和 PDF 已保留，点击「翻译」将基于当前 解析 重新翻译。";
+        state.message.textContent = PL.t("译文已删除。解析 和 PDF 已保留，点击「翻译」将基于当前 解析 重新翻译。");
       }
     },
     refresh() { for (const state of this.states.values()) PL.ReaderPanel.refresh(state); },

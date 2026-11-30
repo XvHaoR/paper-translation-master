@@ -1,6 +1,7 @@
 "use strict";
 window.addEventListener("DOMContentLoaded", async () => {
-  const {owner, library, controller} = window.arguments[0].wrappedJSObject;
+  const {owner, library, controller, t, localizeDialog} = window.arguments[0].wrappedJSObject;
+  localizeDialog(document);
   const $ = id => document.getElementById(id);
   const ns = "http://www.w3.org/1999/xhtml";
   let busy = false, stop = false, searchGeneration = 0;
@@ -39,29 +40,29 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("remote").hidden = $("backend").value === "local";
   $("auto").addEventListener("click", () => run(async () => {
     const chosen = embedding();
-    if (chosen.backend === "api" && (!chosen.url || !chosen.model)) throw new Error("请填写嵌入接口地址和模型名");
+    if (chosen.backend === "api" && (!chosen.url || !chosen.model)) throw new Error(t("请填写嵌入接口地址和模型名"));
     await controller.configure(library, chosen, $("key").value.trim());
-    $("status").textContent = "已保存，本库已识别及以后识别的论文会自动加入该索引。";
+    $("status").textContent = t("已保存，本库已识别及以后识别的论文会自动加入该索引。");
   }));
   $("backend").addEventListener("change", () => {
     searchGeneration++;
     $("remote").hidden = $("backend").value === "local";
     $("results").replaceChildren();
-    $("status").textContent = "搜索会使用当前嵌入方式对应的索引。";
+    $("status").textContent = t("搜索会使用当前嵌入方式对应的索引。");
   });
   $("build").addEventListener("click", () => run(async () => {
-    $("status").textContent = "正在检查已保存的论文和识别结果…";
+    $("status").textContent = t("正在检查已保存的论文和识别结果…");
     const result = await controller.index(owner, library, $("scope").value, embedding(),
       $("remote").hidden ? "" : $("key").value.trim(),
-      (done, total) => { if (!window.closed) $("status").textContent = `正在检查或索引 ${done}/${total} 篇…`; },
+      (done, total) => { if (!window.closed) $("status").textContent = t`正在检查或索引 ${done}/${total} 篇…`; },
       () => stop || window.closed);
-    if (!window.closed) $("status").textContent = `${stop ? "已停止" : "索引已更新"} · 新增或更新 ${result.updated} 篇 · 复用 ${result.reused} 篇`
-      + (result.failed ? ` · 失败 ${result.failed} 篇。首个错误：${result.firstError}` : "");
+    if (!window.closed) $("status").textContent = t`${stop ? t("已停止") : t("索引已更新")} · 新增或更新 ${result.updated} 篇 · 复用 ${result.reused} 篇`
+      + (result.failed ? t` · 失败 ${result.failed} 篇。首个错误：${result.firstError}` : "");
   }, true));
   $("stop").addEventListener("click", () => {
     stop = true;
     $("stop").disabled = true;
-    $("status").textContent = "正在完成当前论文的索引…";
+    $("status").textContent = t("正在完成当前论文的索引…");
   });
   $("queryForm").addEventListener("submit", event => {
     event.preventDefault();
@@ -69,12 +70,12 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!query) { $("query").focus(); return; }
     run(async () => {
       $("results").replaceChildren();
-      $("status").textContent = "正在搜索相关段落…";
+      $("status").textContent = t("正在搜索相关段落…");
       const hits = await controller.search(library, query, embedding(), $("remote").hidden ? "" : $("key").value.trim());
       if (window.closed) return;
       const failed = controller.indexError(library);
-      $("status").textContent = hits.length ? `找到 ${hits.length} 篇候选论文` : failed
-        ? "自动索引未完成：" + failed : "暂无匹配结果。新识别论文会在后台加入索引。";
+      $("status").textContent = hits.length ? t`找到 ${hits.length} 篇候选论文` : failed
+        ? t("自动索引未完成：") + failed : t("暂无匹配结果。新识别论文会在后台加入索引。");
       const generation = ++searchGeneration, missing = [];
       function pair(parent, tag, original, counterpart, work) {
         const chinese = /[\u3400-\u9fff]/.test(original) && (original.match(/[\u3400-\u9fff]/g) || []).length >= Math.max(2, original.trim().length * .12);
@@ -88,15 +89,15 @@ window.addEventListener("DOMContentLoaded", async () => {
         const work = [];
         missing.push(work);
         const article = element($("results"), "article");
-        pair(article, "h2", hit.title || "未命名文献", hit.titleZh, work);
+        pair(article, "h2", hit.title || t("未命名文献"), hit.titleZh, work);
         for (const passage of hit.passages) {
           const row = element(article, "div");
           row.className = "passage";
           const quote = element(row, "div");
-          element(quote, "p", [passage.label, passage.page ? `PDF 第 ${passage.page} 页` : ""].filter(Boolean).join(" · ")).className = "meta";
+          element(quote, "p", [passage.label, passage.page ? t`PDF 第 ${passage.page} 页` : ""].filter(Boolean).join(" · ")).className = "meta";
           if (passage.section) pair(quote, "strong", passage.section, passage.sectionZh, work);
           pair(quote, "p", passage.text, passage.zh || (passage.label === "标题" ? hit.titleZh : passage.label === "翻译标题" ? hit.title : ""), work);
-          const open = element(row, "button", passage.page ? "定位原文" : hit.pdf ? "打开 PDF" : "查看文献");
+          const open = element(row, "button", passage.page ? t("定位原文") : hit.pdf ? t("打开 PDF") : t("查看文献"));
           open.addEventListener("click", () => run(async () => {
             await controller.jump(owner, library, hit, passage);
             owner.focus();
@@ -115,7 +116,7 @@ window.addEventListener("DOMContentLoaded", async () => {
           }
         }
       })().catch(error => {
-        if (generation === searchGeneration && !window.closed) $("status").textContent = "已显示原文与已有译文。补译片段失败：" + error.message;
+        if (generation === searchGeneration && !window.closed) $("status").textContent = t("已显示原文与已有译文。补译片段失败：") + error.message;
       });
     });
   });

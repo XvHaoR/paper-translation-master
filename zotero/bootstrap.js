@@ -51,6 +51,9 @@ var PaperLoom = {
 async function startup({ id, rootURI } = {}) {
   await Zotero.initializationPromise;
   PaperLoom.rootURI = rootURI;
+  Services.scriptloader.loadSubScript(rootURI + "modules/localization.js", globalThis, "UTF-8");
+  await PaperLoom.loadLocale(Services.locale.appLocaleAsBCP47 || Zotero.locale || "");
+  PaperLoom.name = PaperLoom.t("论文翻译大师");
   Services.scriptloader.loadSubScript(rootURI + "content/table-excel.js", globalThis, "UTF-8");
   PaperLoom.Excel = globalThis.PaperLoomExcel;
   for (const name of ["recognition", "runtime", "store", "attachment-groups", "service", "local-ocr-control", "artifacts", "editing", "appearance", "title-translations", "tasks", "batch-picker", "semantic-search",
