@@ -238,7 +238,7 @@ def test_temperature_reaches_connection_test_and_new_translation(document, tmp_p
         content = "你好" if "Hello." in messages[0]["content"] else fake_http(None, None, None, messages)
         return io.BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode())
 
-    monkeypatch.setattr("urllib.request.urlopen", provider)
+    monkeypatch.setattr("app.services.translator._open_chat_request", provider)
     monkeypatch.delenv("PAPERBRIDGE_LLM_TEMPERATURE", raising=False)
     client = TestClient(create_app(Settings(workspace=tmp_path)))
     assert client.put("/api/settings", json=CONFIG).json()["llm_temperature"] is None

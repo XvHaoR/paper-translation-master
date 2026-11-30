@@ -290,7 +290,7 @@ def test_provider_rejects_temperature_and_then_temporarily_rate_limits(monkeypat
             raise HTTPError(request.full_url, 429, "Busy", {"Retry-After": "2"}, io.BytesIO(b"{}"))
         return io.BytesIO(json.dumps({"choices": [{"message": {"content": [{"type": "text", "text": "译文"}]}}]}).encode())
 
-    monkeypatch.setattr("urllib.request.urlopen", provider)
+    monkeypatch.setattr("app.services.translator._open_chat_request", provider)
     monkeypatch.setattr("app.services.translator.time.sleep", waits.append)
     assert http_chat("http://localhost/v1", "", "test", [], temperature=0.2) == "译文"
     assert ["temperature" in body for body in calls] == [True, False, False]
@@ -361,7 +361,7 @@ def test_http_provider_error_is_useful_and_redacted(monkeypatch):
         raise urllib.error.HTTPError("https://example.com", 401, "Unauthorized", {},
                                      io.BytesIO(b'{"error":{"message":"Invalid key secret"}}'))
 
-    monkeypatch.setattr("urllib.request.urlopen", fail)
+    monkeypatch.setattr("app.services.translator._open_chat_request", fail)
     with pytest.raises(ValueError, match="HTTP 401: Invalid key") as exc:
         http_chat("https://example.com", "secret", "model", [])
     assert "secret" not in str(exc.value)
@@ -381,11 +381,56 @@ def test_http_chat_retries_connection_resets_but_stops_at_http_error(monkeypatch
     def fail(*args, **kwargs):
         raise next(failures)
 
-    monkeypatch.setattr("urllib.request.urlopen", fail)
+    monkeypatch.setattr("app.services.translator._open_chat_request", fail)
     monkeypatch.setattr("app.services.translator.time.sleep", waits.append)
     with pytest.raises(ValueError, match="HTTP 401: Missing key"):
         http_chat("https://example.com", "", "model", [], connection_attempts=4)
     assert waits == [0.4, 0.8]
+
+
+def test_windows_translation_refreshes_system_proxy_and_preserves_explicit_routes(monkeypatch):
+    from urllib import request
+    from app.services.translator import _open_chat_request
+
+    system = {}
+    environment = {"no": "localhost,127.0.0.1,::1"}
+    monkeypatch.delenv("PAPERBRIDGE_USE_WINDOWS_SYSTEM_PROXY", raising=False)
+    monkeypatch.setattr(request, "getproxies_registry", lambda: system.copy(), raising=False)
+    monkeypatch.setattr(request, "getproxies_environment", lambda: environment.copy())
+    monkeypatch.setattr(request, "proxy_bypass_registry", lambda host: host == "intranet.example", raising=False)
+    observed = []
+
+    class Opener:
+        def open(self, req, *, timeout):
+            return req.full_url
+
+    def capture(handler):
+        observed.append(handler.proxies)
+        return Opener()
+
+    monkeypatch.setattr(request, "build_opener", capture)
+    remote = request.Request("https://api.example.com/v1/chat/completions")
+    _open_chat_request(remote, timeout=3)
+    assert observed[-1] == {}
+
+    system["https"] = "http://127.0.0.1:7897"
+    _open_chat_request(remote, timeout=3)
+    assert observed[-1] == system
+    _open_chat_request(request.Request("https://intranet.example/v1"), timeout=3)
+    assert observed[-1] == {}
+
+    environment["https"] = "http://proxy.example:8080"
+    _open_chat_request(remote, timeout=3)
+    assert observed[-1] == environment
+    _open_chat_request(request.Request("http://127.0.0.1:11434/v1"), timeout=3)
+    assert observed[-1] == {}
+
+    monkeypatch.setenv("PAPERBRIDGE_USE_WINDOWS_SYSTEM_PROXY", "1")
+    _open_chat_request(remote, timeout=3)
+    assert observed[-1] == system
+    system.clear()
+    _open_chat_request(remote, timeout=3)
+    assert observed[-1] == {}
 
 
 def test_split_unit_uses_actual_marker_ids():

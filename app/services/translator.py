@@ -200,6 +200,29 @@ class TranslateCache:
 
 # ---- LLM 调用 ----
 
+def _open_chat_request(request: urllib.request.Request, *, timeout: int):
+    get_system_proxies = getattr(urllib.request, "getproxies_registry", None)
+    if get_system_proxies is None:
+        return urllib.request.urlopen(request, timeout=timeout)
+
+    host = urlsplit(request.full_url).hostname
+    environment_proxies = urllib.request.getproxies_environment()
+    inherited_system_proxy = os.environ.get("PAPERBRIDGE_USE_WINDOWS_SYSTEM_PROXY") == "1"
+    explicit_proxy = any(environment_proxies.get(scheme) for scheme in ("http", "https", "all"))
+    if host in ("localhost", "127.0.0.1", "::1"):
+        proxies = {}
+    elif explicit_proxy and not inherited_system_proxy:
+        proxies = environment_proxies
+    elif urllib.request.proxy_bypass_registry(request.host):
+        proxies = {}
+    else:
+        # The system proxy can change after Zotero has started its Python worker.
+        proxies = get_system_proxies()
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
+    return opener.open(request, timeout=timeout)
+
+
 def http_chat(base_url: str, api_key: str, model: str, messages: list[dict], timeout: int = 90, *,
               temperature: float | None = None, connection_attempts: int = 3) -> str:
     """OpenAI 兼容 /chat/completions 调用(标准库实现)。"""
@@ -215,7 +238,7 @@ def http_chat(base_url: str, api_key: str, model: str, messages: list[dict], tim
         req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
         delay = 0.4 * 2 ** attempt
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as response:
+            with _open_chat_request(req, timeout=timeout) as response:
                 data = json.loads(response.read().decode("utf-8"))
             break
         except urllib.error.HTTPError as exc:

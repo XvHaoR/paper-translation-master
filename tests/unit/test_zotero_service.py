@@ -125,12 +125,14 @@ def test_adding_loopback_exclusions_preserves_windows_registry_proxy():
     assert env["HTTP_PROXY"] == system["http"]
     assert env["HTTPS_PROXY"] == system["https"]
     assert env["NO_PROXY"] == "corp.example,localhost,127.0.0.1,::1"
+    assert env["PAPERBRIDGE_USE_WINDOWS_SYSTEM_PROXY"] == "1"
 
     explicit = {"https_proxy": "http://other.example:8080"}
     zotero_service.bypass_loopback_proxy(explicit, system)
     assert explicit["https_proxy"] == "http://other.example:8080"
     assert "HTTPS_PROXY" not in explicit
     assert "HTTP_PROXY" not in explicit
+    assert "PAPERBRIDGE_USE_WINDOWS_SYSTEM_PROXY" not in explicit
 
 
 def test_single_slow_probe_reuses_warm_model(monkeypatch):

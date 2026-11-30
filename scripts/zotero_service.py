@@ -152,7 +152,8 @@ def bypass_loopback_proxy(environment, system_proxies=None):
     proxy_schemes = ("http", "https", "all")
     explicit = any(environment.get(f"{scheme}_proxy") or environment.get(f"{scheme.upper()}_PROXY")
                    for scheme in proxy_schemes)
-    if system_proxies and not explicit:
+    if system_proxies is not None and not explicit:
+        environment["PAPERBRIDGE_USE_WINDOWS_SYSTEM_PROXY"] = "1"
         for scheme in proxy_schemes:
             if system_proxies.get(scheme):
                 environment[f"{scheme.upper()}_PROXY"] = system_proxies[scheme]
