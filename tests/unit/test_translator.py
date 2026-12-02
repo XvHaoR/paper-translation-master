@@ -404,7 +404,10 @@ def test_windows_translation_refreshes_system_proxy_and_preserves_explicit_route
         def open(self, req, *, timeout):
             return req.full_url
 
-    def capture(handler):
+    def capture(handler, https_handler):
+        from app.services.https_transport import DirectHTTPSHandler
+
+        assert isinstance(https_handler, DirectHTTPSHandler)
         observed.append(handler.proxies)
         return Opener()
 

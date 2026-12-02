@@ -17,7 +17,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       tab.setAttribute("aria-selected", String(active));
       tab.tabIndex = active ? 0 : -1;
       $(tab.getAttribute("aria-controls")).hidden = !active;
-      saveButtons[i].hidden = !active;
+      if (saveButtons[i]) saveButtons[i].hidden = !active;
     }
     document.querySelector(".dialog-body").scrollTop = 0;
     status("");
@@ -32,6 +32,20 @@ window.addEventListener("DOMContentLoaded", async () => {
       event.preventDefault();
       selectTab(target, true);
     });
+  });
+  const localeSelect = $("uiLocale");
+  for (const [code, label] of Object.entries(PL.uiLocales)) {
+    const option = document.createElementNS("http://www.w3.org/1999/xhtml", "option");
+    option.value = code;
+    option.textContent = label;
+    option.lang = code;
+    localeSelect.append(option);
+  }
+  const savedLocale = PL.pref("uiLocale", "auto");
+  localeSelect.value = Object.hasOwn(PL.uiLocales, savedLocale) ? savedLocale : "auto";
+  localeSelect.addEventListener("change", () => {
+    PL.setPref("uiLocale", localeSelect.value);
+    status(PL.t("已保存界面语言，重启 Zotero 后生效。"), "success");
   });
   const dirty = new Set();
   const modelFields = ["llm_base_url", "llm_model", "llm_temperature", "llm_concurrency", "llm_api_key", "clearKey"];
@@ -55,6 +69,56 @@ window.addEventListener("DOMContentLoaded", async () => {
     try { await fn(); } catch (error) { status(error.message, "error"); }
     finally { if (!window.closed) $(id).disabled = false; }
   });
+  let displayedRequest = null;
+  let reviewing = false;
+  function renderMCP() {
+    const enabled = !!PL.MCP.server;
+    $("mcpEnabled").checked = enabled;
+    $("mcpCopy").disabled = !enabled;
+    if (reviewing) return;
+    const request = PL.MCPLibrary.next();
+    $("mcpReviewStatus").textContent = request ? PL.t("请核对修改前后的内容。请求在 10 分钟后过期。") : PL.t("暂无待确认的修改。");
+    $("mcpReview").hidden = !request;
+    if ((request?.id || null) === displayedRequest) return;
+    displayedRequest = request?.id || null;
+    $("mcpPaper").textContent = request ? request.title + " · " + request.label : "";
+    $("mcpBefore").value = request?.before || "";
+    $("mcpAfter").value = request?.after || "";
+  }
+  $("mcpEnabled").addEventListener("change", () => {
+    try { PL.MCP.setEnabled($("mcpEnabled").checked); status(""); }
+    catch (error) { status(error.message, "error"); }
+    renderMCP();
+  });
+  $("mcpCopy").addEventListener("click", () => {
+    try {
+      Components.classes["@mozilla.org/widget/clipboardhelper;1"]
+        .getService(Components.interfaces.nsIClipboardHelper).copyString(PL.MCP.configuration());
+      status(PL.t("已复制 Codex 配置。"), "success");
+    } catch (error) { status(error.message, "error"); }
+  });
+  async function review(approved) {
+    if (reviewing || !displayedRequest) return;
+    reviewing = true;
+    for (const id of ["mcpApprove", "mcpReject", "mcpEnabled"]) $(id).disabled = true;
+    try {
+      await PL.MCPLibrary.decide(displayedRequest, approved, window.opener || window);
+      status(PL.t(approved ? "已保存这条修改。" : "已拒绝这条修改。"), "success");
+    } catch (error) {
+      status(error.message, "error");
+    } finally {
+      reviewing = false;
+      if (!window.closed) {
+        for (const id of ["mcpApprove", "mcpReject", "mcpEnabled"]) $(id).disabled = false;
+        renderMCP();
+      }
+    }
+  }
+  $("mcpApprove").addEventListener("click", () => review(true));
+  $("mcpReject").addEventListener("click", () => review(false));
+  renderMCP();
+  const mcpRefresh = window.setInterval(renderMCP, 1000);
+  window.addEventListener("unload", () => window.clearInterval(mcpRefresh), {once: true});
   $("autoOCR").checked = PL.pref("autoOCR", false);
   for (const [id, fallback] of Object.entries({ language: "zh", backend: PL.config.defaultBackend,
     projectRoot: PL.config.projectRoot, pythonPath: "", serviceURL: "http://127.0.0.1:8765" })) {

@@ -25,6 +25,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
+from app.services.https_transport import DirectHTTPSHandler
+
 # 可翻译块类型(公式/表格/图片/代码不翻译)
 TRANSLATABLE_TYPES = {
     "document_title", "authors", "abstract", "heading", "paragraph",
@@ -219,7 +221,7 @@ def _open_chat_request(request: urllib.request.Request, *, timeout: int):
         # The system proxy can change after Zotero has started its Python worker.
         proxies = get_system_proxies()
 
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies), DirectHTTPSHandler())
     return opener.open(request, timeout=timeout)
 
 

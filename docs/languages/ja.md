@@ -4,9 +4,11 @@
 
 PDF の横に認識結果や訳文を表示します。図注の位置がずれたときは、ブロックを移動して直せます。題名を思い出せない論文も、覚えている内容から検索し、該当箇所を開けます。
 
-## 0.8.3 のインストール
+アドオンの表示は簡体字中国語、繁体字中国語、英語、日本語、スペイン語、フランス語、ドイツ語に対応します。既定では Zotero の言語に従います。「設定 → 閲覧時の外観 → 表示言語」で変更し、Zotero を再起動してください。[Codex MCP の接続と編集承認](../CODEX_MCP.md)
 
-1. Zotero 7–10 に対応しています。Mac 版の対象は macOS 14 以降の Apple シリコン搭載機です。お使いの環境に合う ZIP をダウンロードしてください。[Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.3/paper-translation-master-windows-x64-0.8.3.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.3/paper-translation-master-macos-arm64-0.8.3.zip)
+## 0.8.4 のインストール
+
+1. Zotero 7–10 に対応しています。Mac 版の対象は macOS 14 以降の Apple シリコン搭載機です。お使いの環境に合う ZIP をダウンロードしてください。[Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-windows-x64-0.8.4.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-macos-arm64-0.8.4.zip)
 2. Zotero を終了し、ZIP を今後も使用するフォルダーに展開します。Windows では `Install.cmd`、Mac では `Install.command` を実行します。
 3. Zotero の「ツール → プラグイン」を開き、歯車メニューから同じフォルダーの XPI をインストールして再起動します。更新時も実行環境と XPI の両方を入れ替えてください。
 

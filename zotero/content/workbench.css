@@ -46,7 +46,7 @@
 .workbench input::placeholder { color: var(--pl-muted); opacity: .86; }
 .dialog-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 19px 24px 13px; background: var(--pl-surface); }
 .dialog-head .version, .hint, .metadata { color: var(--pl-muted); font-size: 12px; }
-.dialog-tabs { display: flex; gap: 6px; padding: 0 24px; border-bottom: 1px solid var(--pl-line); background: var(--pl-surface); }
+.dialog-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 24px; border-bottom: 1px solid var(--pl-line); background: var(--pl-surface); }
 .workbench .dialog-tabs button { border: 0; border-radius: 0; border-bottom: 3px solid transparent; padding: 9px 14px 8px; background: transparent; color: var(--pl-muted); }
 .workbench .dialog-tabs button[aria-selected=true] { color: var(--pl-accent); border-bottom-color: var(--pl-accent); font-weight: 650; }
 .dialog-body { min-height: 0; flex: 1; overflow: auto; padding: 18px 24px; }

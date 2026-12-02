@@ -4,9 +4,11 @@
 
 Read a PDF alongside an editable transcript or a translation. Select a passage to return to its place in the PDF. If you remember a detail but have forgotten the title, search your library with a description and open the matching passage.
 
-## Install version 0.8.3
+The add-on UI supports Simplified Chinese, Traditional Chinese, English, Japanese, Spanish, French and German. It follows Zotero by default. To override it, open Settings → Reader appearance → Interface language, then restart Zotero. [Codex MCP setup and edit approval](../CODEX_MCP.md)
 
-1. Download the full package for your computer. The Mac package requires an Apple silicon Mac with macOS 14 or later. Both packages support Zotero 7–10. [Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.3/paper-translation-master-windows-x64-0.8.3.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.3/paper-translation-master-macos-arm64-0.8.3.zip)
+## Install version 0.8.4
+
+1. Download the full package for your computer. The Mac package requires an Apple silicon Mac with macOS 14 or later. Both packages support Zotero 7–10. [Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-windows-x64-0.8.4.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-macos-arm64-0.8.4.zip)
 2. Quit Zotero and unzip the package into a folder you intend to keep. Run `Install.cmd` on Windows or `Install.command` on macOS.
 3. In Zotero, open **Tools → Plugins**, use the gear menu to install the XPI from that folder, then restart. When upgrading, update both the runtime and the XPI.
 

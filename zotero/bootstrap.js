@@ -52,13 +52,13 @@ async function startup({ id, rootURI } = {}) {
   await Zotero.initializationPromise;
   PaperLoom.rootURI = rootURI;
   Services.scriptloader.loadSubScript(rootURI + "modules/localization.js", globalThis, "UTF-8");
-  await PaperLoom.loadLocale(Services.locale.appLocaleAsBCP47 || Zotero.locale || "");
+  await PaperLoom.loadLocale(Services.locale.appLocaleAsBCP47 || Zotero.locale || "", PaperLoom.pref("uiLocale", "auto"));
   PaperLoom.name = PaperLoom.t("论文翻译大师");
   Services.scriptloader.loadSubScript(rootURI + "content/table-excel.js", globalThis, "UTF-8");
   PaperLoom.Excel = globalThis.PaperLoomExcel;
   for (const name of ["recognition", "runtime", "store", "attachment-groups", "service", "local-ocr-control", "artifacts", "editing", "appearance", "title-translations", "tasks", "batch-picker", "semantic-search",
     "source-regions", "pdf-context", "pdf-regions", "pdf-highlight", "pdf-selection", "scroll-sync", "reverse-selection", "comparison", "reader-layout", "reader-presentation",
-    "reader-panel", "reader-annotations", "reader-actions", "reader-session", "reader", "ui"]) {
+    "reader-panel", "reader-annotations", "reader-actions", "reader-session", "reader", "mcp-library", "mcp", "ui"]) {
     Services.scriptloader.loadSubScript(rootURI + `modules/${name}.js`, globalThis, "UTF-8");
   }
   PaperLoom.config = JSON.parse(await Zotero.File.getResourceAsync(rootURI + "config.json"));
@@ -78,10 +78,14 @@ async function startup({ id, rootURI } = {}) {
   PaperLoom.Tasks.register();
   for (const window of Zotero.getMainWindows()) PaperLoom.UI.addWindow(window);
   PaperLoom.SemanticSearch.resume();
+  if (PaperLoom.pref("mcpEnabled", false)) {
+    try { PaperLoom.MCP.start(); } catch (error) { Zotero.logError(error); }
+  }
 }
 function onMainWindowLoad({ window }) { if (PaperLoom.alive) { PaperLoom.UI.addWindow(window); PaperLoom.SemanticSearch.resume(); } }
 function onMainWindowUnload({ window }) { PaperLoom.UI?.removeWindow(window); }
 function stopServices() {
+  PaperLoom.MCP?.stop();
   PaperLoom.LocalOCRControl?.shutdown();
   return PaperLoom.closingServices ||= Promise.allSettled([
     PaperLoom.Service?.shutdown(), PaperLoom.LocalOCR?.shutdown(),

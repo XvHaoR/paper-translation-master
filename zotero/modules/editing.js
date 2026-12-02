@@ -28,16 +28,19 @@
     },
     async save(reader, data, save = true) {
       const source = Zotero.Items.get(reader.itemID);
+      return this.saveSource(source, data, {reader, window: reader._window, save, offerTranslation: true});
+    },
+    async saveSource(source, data, {reader = null, window, save = true, expectedAttachmentID, offerTranslation = false} = {}) {
       const key = PL.Store.key(source);
       if (this.jobs.has(key)) throw new Error("正在保存此篇 OCR，请稍候");
-      const job = this.write(reader, source, data, save);
+      const job = this.write(source, data, {reader, window, save, expectedAttachmentID});
       this.jobs.set(key, job);
       let result;
       try { result = await job; } finally { this.jobs.delete(key); }
-      if (save && result.pendingLanguages?.length) {
+      if (save && offerTranslation && result.pendingLanguages?.length) {
         const summary = result.pendingLanguages.map(({language,count}) => language + " · " + count + " 段").join("，");
-        if (Services.prompt.confirm(reader._window, "更新已修改段落的译文", "原文文字有改动（" + summary + "）。现在只翻译这些段落吗？稍后也可点击「翻译」。")) {
-          for (const {language} of result.pendingLanguages) await PL.Tasks.enqueue(source, "translate", reader._window, {language});
+        if (Services.prompt.confirm(window, "更新已修改段落的译文", "原文文字有改动（" + summary + "）。现在只翻译这些段落吗？稍后也可点击「翻译」。")) {
+          for (const {language} of result.pendingLanguages) await PL.Tasks.enqueue(source, "translate", window, {language});
         }
       }
       return result;
@@ -74,7 +77,7 @@
         return await PL.Artifacts.save(task.source,"translate",saved.hash,result.artifact,output,task.language);
       } finally { await IOUtils.remove(temp.path,{recursive:true,ignoreAbsent:true}); }
     },
-    async write(reader, source, data, save) {
+    async write(source, data, {reader, window, save, expectedAttachmentID}) {
       const library = Zotero.Libraries.get(source.libraryID);
       if (!library.editable || !library.filesEditable) throw new Error("当前文献库没有写入权限");
       if (PL.Tasks.forSource(source) || PL.Tasks.queue.some(task => task.source.id === source.id)) throw new Error("请等待这篇论文的任务完成后再保存 OCR");
@@ -83,8 +86,10 @@
       if (!saved) throw new Error("OCR 版本已删除，请重新打开");
       const path = await saved.attachment.getFilePathAsync(), directory = PathUtils.parent(path);
       const manifest = await IOUtils.readJSON(PathUtils.join(directory, "manifest.json"));
-      const current = PL.ReaderUI.states.get(reader);
-      if (save && (current?.kind !== "ocr" || current.saved?.attachmentID !== saved.attachmentID)) throw new Error("OCR 版本已更新，请重新编辑");
+      const current = reader && PL.ReaderUI.states.get(reader);
+      if (save && (reader
+        ? current?.kind !== "ocr" || current.saved?.attachmentID !== saved.attachmentID
+        : expectedAttachmentID !== saved.attachmentID)) throw new Error("OCR 版本已更新，请重新编辑");
       const root = await PL.Service.project();
       const temp = Zotero.getTempDirectory(); temp.append("paperloom-edit"); temp.createUnique(Ci.nsIFile.DIRECTORY_TYPE, 0o700);
       try {
@@ -123,9 +128,9 @@
                 state.saved?.attachmentID === translation.attachmentID) await PL.ReaderUI.showSaved(openReader,synced,"translate");
           }
         }
-        if (response.warnings?.length) PL.alert(reader._window,new Error("OCR 已保存。"+response.warnings.join("\n")));
+        if (response.warnings?.length) PL.alert(window,new Error("OCR 已保存。"+response.warnings.join("\n")));
         await PL.Store.flush();
-        if (PL.ReaderUI.states.has(reader)) await PL.ReaderUI.showSaved(reader,updated,"ocr");
+        if (reader && PL.ReaderUI.states.has(reader)) await PL.ReaderUI.showSaved(reader,updated,"ocr");
         return updated;
       } finally { await IOUtils.remove(temp.path,{recursive:true,ignoreAbsent:true}); }
     },

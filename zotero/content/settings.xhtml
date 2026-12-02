@@ -10,6 +10,7 @@
       <h:button id="tab-model" role="tab" aria-controls="panel-model" aria-selected="true">翻译服务</h:button>
       <h:button id="tab-process" role="tab" aria-controls="panel-process" aria-selected="false" tabindex="-1">文献处理</h:button>
       <h:button id="tab-reading" role="tab" aria-controls="panel-reading" aria-selected="false" tabindex="-1">阅读外观</h:button>
+      <h:button id="tab-mcp" role="tab" aria-controls="panel-mcp" aria-selected="false" tabindex="-1">Codex MCP</h:button>
     </h:div>
     <h:div class="dialog-body">
       <h:section id="panel-model" role="tabpanel" aria-labelledby="tab-model" class="settings-panel">
@@ -66,6 +67,11 @@
         </h:div></h:details>
       </h:section>
       <h:section id="panel-reading" role="tabpanel" aria-labelledby="tab-reading" class="settings-panel" hidden="hidden">
+        <h:div class="form-section">
+          <h:h2>界面语言</h:h2>
+          <h:label class="field">语言<h:select id="uiLocale"><h:option value="auto">跟随 Zotero</h:option></h:select></h:label>
+          <h:p class="hint">界面语言在重启 Zotero 后生效。译文目标语言在「文献处理」中单独设置。</h:p>
+        </h:div>
         <h:datalist id="readerFonts"><h:option value="Microsoft YaHei"/><h:option value="SimSun"/><h:option value="SimHei"/><h:option value="Times New Roman"/><h:option value="Georgia"/><h:option value="Arial"/><h:option value="Segoe UI"/><h:option value="Noto Serif CJK SC"/></h:datalist>
         <h:div class="form-section"><h:h2>解析原文</h:h2>
           <h:label class="field">字体<h:input id="ocrFontFamily" list="readerFonts" placeholder="系统默认，或输入已安装的字体"/></h:label>
@@ -76,6 +82,30 @@
           <h:div class="field"><h:label for="translationTextColor">文字颜色</h:label><h:div class="row"><h:input id="translationTextColor" type="color"/><h:label class="checkline"><h:input id="translationColorAuto" type="checkbox"/>跟随主题</h:label></h:div></h:div>
         </h:div>
         <h:button id="resetAppearance">恢复默认外观</h:button>
+      </h:section>
+      <h:section id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" class="settings-panel" hidden="hidden">
+        <h:div class="form-section">
+          <h:h2>本机连接</h:h2>
+          <h:label class="checkline"><h:input id="mcpEnabled" type="checkbox"/>启用 Codex MCP</h:label>
+          <h:p class="hint">启用后，持有本机连接密钥的 Codex 可以读取 Zotero 的文献信息、识别原文和译文。读取的内容可进入 Codex 对话。</h:p>
+          <h:button id="mcpCopy">复制 Codex 配置</h:button>
+          <h:p class="hint">将配置粘贴到 Codex 用户配置文件 config.toml，再重启 Codex。请妥善保管配置中的连接密钥。</h:p>
+        </h:div>
+        <h:div class="form-section">
+          <h:h2>审阅修改请求</h:h2>
+          <h:p id="mcpReviewStatus" class="hint" role="status"/>
+          <h:div id="mcpReview" hidden="hidden">
+            <h:p id="mcpPaper"/>
+            <h:label for="mcpBefore">当前内容</h:label>
+            <h:textarea id="mcpBefore" rows="5" readonly="readonly" dir="auto" style="display:block;width:100%;box-sizing:border-box;margin-block:6px 12px"/>
+            <h:label for="mcpAfter">拟改内容</h:label>
+            <h:textarea id="mcpAfter" rows="5" readonly="readonly" dir="auto" style="display:block;width:100%;box-sizing:border-box;margin-block:6px 12px"/>
+            <h:div class="row">
+              <h:button id="mcpReject">拒绝修改</h:button>
+              <h:button id="mcpApprove" class="primary">批准并保存</h:button>
+            </h:div>
+          </h:div>
+        </h:div>
       </h:section>
     </h:div>
     <h:footer class="dialog-footer settings-footer"><h:div id="status" class="feedback" role="status" aria-live="polite"/><h:span class="spacer"/><h:button id="close">关闭</h:button>

@@ -161,7 +161,7 @@ test('traditional-ui', async () => {
       {contentType: 'application/xhtml+xml', runScripts: 'outside-only'}).window;
     const doc = window.document;
     window.PaperLoom = {rootURI: 'file:///'};
-    window.Zotero = {File: {getResourceAsync: async () => strings}};
+    window.Zotero = {File: {getResourceAsync: async url => url.endsWith('zh-TW.json') ? strings : fs.readFileSync(path.join(root, 'zotero/content/en.json'), 'utf8')}};
     window.eval(script);
     const addon = window.PaperLoom;
     const label = doc.getElementById(file === 'semantic' ? 'search' : 'close');
@@ -177,10 +177,66 @@ test('traditional-ui', async () => {
     assert.equal(addon.t`PDF 第 ${7} 页`, 'PDF 第 7 頁');
     assert.equal(addon.t`未收錄的介面訊息：${paperTitle}`, '未收錄的介面訊息：简体标题 {1}');
     await addon.loadLocale('en-US');
-    assert.equal(addon.t('关闭'), '关闭');
+    assert.equal(addon.t('关闭'), 'Close');
     window.close();
   }
 });
+
+const fileBase = pathToFileURL(path.join(root, "zotero")).href + "/";
+test('multilingual-ui', async () => {
+  const script = fs.readFileSync(path.join(root, "zotero/modules/localization.js"), "utf8");
+  const samples = [
+    ["en-US", "en", "Close", "Approve and save"],
+    ["ja-JP", "ja", "閉じる", "承認して保存"],
+    ["es-MX", "es", "Cerrar", "Aprobar y guardar"],
+    ["fr-CA", "fr", "Fermer", "Approuver et enregistrer"],
+    ["de-DE", "de", "Schließen", "Genehmigen und speichern"],
+    ["ko-KR", "en", "Close", "Approve and save"],
+  ];
+  for (const [requested, locale, close, approve] of samples) {
+    const docPath = path.join(root, "zotero/content/settings.xhtml");
+    const window = new JSDOM(fs.readFileSync(docPath, "utf8"),
+      {contentType: "application/xhtml+xml", runScripts: "outside-only"}).window;
+    window.PaperLoom = {rootURI: fileBase};
+    window.Zotero = {File: {getResourceAsync: readCatalog}};
+    window.eval(script);
+    const addon = window.PaperLoom;
+    await addon.loadLocale(requested, "auto");
+    addon.localizeDialog(window.document);
+    assert.equal(window.document.documentElement.getAttribute("lang"), locale);
+    assert.equal(window.document.getElementById("close").textContent, close);
+    assert.equal(window.document.getElementById("mcpApprove").textContent, approve);
+    await addon.loadLocale(requested, "zh-TW");
+    assert.equal(addon.t("关闭"), "關閉");
+    window.close();
+  }
+  const english = JSON.parse(await readCatalog(fileBase + "content/en.json"));
+  const tokens = value => (value.match(/\{\d+\}/g) || []).sort();
+  for (const lang of ["ja", "es", "fr", "de"]) {
+    const catalog = JSON.parse(await readCatalog(fileBase + "content/" + lang + ".json"));
+    assert.deepEqual(Object.keys(catalog).sort(), Object.keys(english).sort());
+    for (const [key, text] of Object.entries(catalog)) assert.deepEqual(tokens(text), tokens(key), key);
+  }
+  function readCatalog(url) { return fs.readFileSync(new URL(url), "utf8"); }
+});
+
+test('saved-reader-ui-language', async () => {
+  const {localizeReader} = await import(pathToFileURL(path.join(root, "zotero/content/reader-localization.mjs")));
+  const {window} = dom('<section class="pl-block"><div class="pl-block-tools"><button data-action="locate">第 3 页 · 对照 PDF</button></div><p>正文</p><div class="pl-edit-fields"><label>内容类型 <select><option>正文</option></select></label><textarea aria-label="Markdown 内容"></textarea></div></section>');
+  const {document} = window;
+  const strings = JSON.parse(fs.readFileSync(path.join(root, "zotero/content/de.json"), "utf8"));
+  const observer = localizeReader(document, strings);
+  assert.equal(document.querySelector("[data-action=locate]").textContent, "Seite 3 · im PDF anzeigen");
+  assert.equal(document.querySelector("option").textContent, "Fließtext");
+  assert.equal(document.querySelector("textarea").getAttribute("aria-label"), "Markdown-Inhalt");
+  assert.equal(document.querySelector("p").textContent, "正文");
+  document.querySelector(".pl-block-tools").insertAdjacentHTML("beforeend", '<button>复制 LaTeX</button>');
+  await new Promise(resolve => window.queueMicrotask(resolve));
+  assert.equal(document.querySelector(".pl-block-tools button:last-child").textContent, "LaTeX kopieren");
+  observer.disconnect();
+  window.close();
+});
+
 
 (async()=>{
   ({enhance,exportPage}=await import(pathToFileURL(path.join(root,'zotero/content/paper-layout.mjs'))));

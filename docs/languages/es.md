@@ -4,9 +4,11 @@
 
 Paper Translation Master muestra el PDF junto al texto reconocido o la traducción. Puedes corregir un pie de figura, anotar un pasaje y encontrar un artículo describiendo lo que recuerdas. Los resultados se guardan como adjuntos de Zotero.
 
-## Instalar la versión 0.8.3
+La interfaz admite chino simplificado, chino tradicional, inglés, japonés, español, francés y alemán. Por defecto usa el idioma de Zotero. Para cambiarlo, abre Ajustes → Apariencia de lectura → Idioma de la interfaz y reinicia Zotero. [Conexión con Codex MCP y aprobación de cambios](../CODEX_MCP.md)
 
-1. Descarga el paquete completo para Zotero 7–10. La edición para Mac requiere un chip de Apple y macOS 14 o posterior. [Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.3/paper-translation-master-windows-x64-0.8.3.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.3/paper-translation-master-macos-arm64-0.8.3.zip)
+## Instalar la versión 0.8.4
+
+1. Descarga el paquete completo para Zotero 7–10. La edición para Mac requiere un chip de Apple y macOS 14 o posterior. [Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-windows-x64-0.8.4.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-macos-arm64-0.8.4.zip)
 2. Cierra Zotero, descomprime el ZIP en una carpeta permanente y ejecuta `Install.cmd` en Windows o `Install.command` en macOS.
 3. Abre los complementos de Zotero desde **Herramientas**. En el menú del engranaje, elige instalar desde un archivo y selecciona el XPI de esa carpeta. Reinicia Zotero. Para actualizar, repite ambos pasos.
 

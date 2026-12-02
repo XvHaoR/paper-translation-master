@@ -28,7 +28,7 @@ RUNTIME_SCRIPTS = {"scripts/launcher.py", "scripts/zotero_service.py", "scripts/
                    "scripts/process_lifetime.py", "scripts/edit_saved_ocr.py", "scripts/runtime_config.py"}
 ROOT_FILES = {"pyproject.toml", "release.json", "README.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md"}
 SOURCE_ROOT_FILES = ROOT_FILES | {".gitignore", "Install.cmd"}
-PUBLIC_DOCS = {"docs/INSTALLATION.md", "docs/RELEASING.md", "docs/READER_ARCHITECTURE.md", "docs/RAPIDOCR_EDITION.md",
+PUBLIC_DOCS = {"docs/CODEX_MCP.md", "docs/INSTALLATION.md", "docs/RELEASING.md", "docs/READER_ARCHITECTURE.md", "docs/RAPIDOCR_EDITION.md",
                "docs/UNIFIED_EDITION.md", "docs/MIGRATION.md", "docs/MACOS.md"}
 SOURCE_SCRIPTS = {"scripts/build_cloud_bundle.py", "scripts/build_macos_bundle.py", "scripts/bundle_semantics.py", "scripts/install_unified.py"}
 PUBLIC_DOCS.add("docs/TUTORIAL.md")

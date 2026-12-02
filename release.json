@@ -2,7 +2,7 @@
   "name": "论文翻译大师",
   "slug": "paper-translation-master",
   "runtimeDirectory": "PaperTranslationMasterUnified",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "localOnly": false,
   "semanticSearch": true,
   "minimumExportSchema": 13,
@@ -11,9 +11,9 @@
   "prerelease": false,
   "cpuInstaller": false,
   "changes": [
-    "修复 Windows 翻译后台在 Zotero 启动后开启系统代理时可能出现的 WinError 10054，同时覆盖标题和全文翻译。",
-    "插件菜单、设置、批量窗口、阅读器工具栏及语义检索支持繁体中文，随 Zotero 语言切换。新增繁體中文安裝說明。",
-    "整合阅读器模式切换、批量筛选与状态进度、设置和本地工作台的改进。"
+    "新增本机 Codex MCP，支持读取 Zotero 文献、识别原文和译文。OCR 校订和条目修改需在 Zotero 内确认。",
+    "界面新增英语、日语、西班牙语、法语和德语，保留简体和繁体中文。默认跟随 Zotero，也可在阅读外观中选择。",
+    "修复部分直连 HTTPS 翻译连接不稳定的问题。发送请求前可尝试同一域名的其他地址，继续校验 TLS 证书并保留已配置的代理路径。"
   ],
   "unified": true,
   "cloudPreview": false

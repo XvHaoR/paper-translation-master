@@ -2,6 +2,7 @@ import { isSavedReader, actionPayload, READER_PROTOCOL } from "./reader-protocol
 import { enhance, exportPage } from "./paper-layout.mjs";
 import { ReaderInteractions } from "./reader-interactions.mjs";
 import { ReverseHighlight } from "./reverse-highlight.mjs";
+import { localizeReader } from "./reader-localization.mjs";
 
 export class PaperLoomReaderChild extends JSWindowActorChild {
   handleEvent(event) {
@@ -55,6 +56,10 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
         this.cancelRetry();
         this.uiStrings = config.uiStrings;
         this.bridgeState("ready");
+        try {
+          this.localeObserver?.disconnect();
+          this.localeObserver = localizeReader(document, this.uiStrings);
+        } catch (error) { this.report(error); }
         // Appearance is optional; an invalid style must not disable actions.
         try { this.applyView(config.view || {}); this.applyStyle(config.css || ""); }
         catch (error) { this.report(error); }
@@ -140,6 +145,7 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
     this.destroyed = true;
     this.interactions?.destroy();
     this.reverseHighlight?.destroy();
+    this.localeObserver?.disconnect();
     try { this.cancelDocumentReady?.(); this.cancelRetry(); } catch (_) { /* The content global was already disposed. */ }
   }
   result(value, document = this.document) {
