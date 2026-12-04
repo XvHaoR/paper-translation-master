@@ -35,6 +35,22 @@ def test_probe_accepts_readable_output(monkeypatch):
     assert "12345" in probe_vlm()
 
 
+def test_probe_checks_requested_model_before_sending_image(monkeypatch):
+    from io import BytesIO
+
+    calls = []
+
+    def response(request, timeout):
+        calls.append(request)
+        return BytesIO(b'{"data": [{"id": "PaddleOCR-VL-1.6"}]}')
+
+    monkeypatch.setattr("scripts.ocr_health.urllib.request.urlopen", response)
+    url = "http://127.0.0.1:8228/v1"
+    with pytest.raises(RuntimeError, match="PaddleOCR-VL-1.8-0.9B"):
+        probe_vlm(url, expected_model="PaddleOCR-VL-1.8-0.9B")
+    assert calls == [url + "/models"]
+
+
 def test_repetition_guard_rejects_garbage_without_truncating_real_tables():
     raw = lambda text: {"parsing_res_list": [{"block_content": text}]}
     with pytest.raises(RuntimeError, match="异常重复内容"):

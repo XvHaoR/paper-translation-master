@@ -79,3 +79,23 @@ def test_owned_model_shutdown_failure_is_not_success(monkeypatch):
     with pytest.raises(subprocess.TimeoutExpired):
         owner.close()
     assert not owner.closed
+
+
+def test_vl18_user_service_lifetime_does_not_touch_legacy_unit(monkeypatch):
+    calls = []
+    unit = "paperloom-vl18-vllm.service"
+    monkeypatch.setattr(model, "acquire_model_lock", lambda: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(model, "check_gpu_memory", lambda: None)
+
+    def command(*args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(stdout="inactive\n")
+
+    monkeypatch.setattr(model, "command", command)
+    owner = model.WSLModel(user_unit=unit)
+    readiness = iter([False, True])
+    owner.start(lambda: next(readiness))
+    owner.close()
+    assert [args[2] for args, _ in calls] == ["show", "reset-failed", "start", "stop", "show"]
+    assert all(args[:2] == ("systemctl", "--user") and args[-1] == unit and kwargs["as_user"]
+               for args, kwargs in calls)

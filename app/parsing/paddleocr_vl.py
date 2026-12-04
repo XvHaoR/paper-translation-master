@@ -1,7 +1,7 @@
-"""PaddleOCR-VL-1.6 完整流水线后端封装。
+"""PaddleOCR-VL 完整流水线后端封装。
 
 - 只封装“版面分析 + VLM 识别”完整流水线，不调用裸 0.9B 模型（方案 §5.2）。
-- 惰性加载：未安装 paddleocr 时给出可理解的错误，不阻塞原生路径。
+- 惰性加载：未安装 PaddleX 或 PaddleOCR 时给出可理解的错误，不阻塞原生路径。
 - 结果统一为 :class:`PageOcrResult`（版面框 + 识别文本），原始 JSON 供调试保存。
 
 识别层保持窄接口 :class:`DocumentRecognizer`，MVP 只实现 PaddleOCR-VL
@@ -17,13 +17,27 @@ import re
 import shutil
 import tempfile
 import time
+from copy import deepcopy
 from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
 from app.parsing.page_strategy import LayoutBox, map_label_to_block_type, normalize_bbox
 
 logger = logging.getLogger(__name__)
+
+
+def _installed_version(package: str) -> str:
+    try:
+        return version(package)
+    except PackageNotFoundError:
+        return ""
+
+
+def _supports_v18(paddlex_version: str) -> bool:
+    major_minor = re.match(r"^(\d+)\.(\d+)", paddlex_version)
+    return bool(major_minor and tuple(map(int, major_minor.groups())) >= (3, 8))
 
 
 def _env_bool(name: str, *, default: bool) -> bool:
@@ -319,9 +333,8 @@ def _image_dims(json_res: dict) -> tuple[float, float] | None:
 
 
 class PaddleOcrVlParser:
-    """PaddleOCR-VL-1.6 完整流水线后端（惰性加载）。"""
+    """PaddleOCR-VL 完整流水线后端（惰性加载）。"""
 
-    PIPELINE_VERSION = "v1.6"
     supports_document_progress = True
 
     def __init__(
@@ -337,6 +350,7 @@ class PaddleOcrVlParser:
         use_tensorrt: bool | None = None,
         precision: str | None = None,
         layout_merge_bboxes_mode: str | dict[int, str] | None = None,
+        pipeline_version: str | None = None,
     ) -> None:
         """创建官方 PaddleOCR-VL 客户端。
 
@@ -345,9 +359,8 @@ class PaddleOcrVlParser:
         地址后，PaddleX 会按官方方式将 VLM 请求转发给对应服务；布局、结果
         格式和本项目后处理不变。
 
-        未显式设置任何参数时严格等价于官方示例 ``PaddleOCRVL()``。可选
-        ``layout_merge_bboxes_mode`` 仅保留给兼容旧流程，不再改变默认模型
-        配置。
+        支持 1.8 的本地环境使用官方 PaddleX 流水线。已有的 WSL FastDeploy
+        服务使用匹配的 1.6 配置。也可显式指定流水线版本。
 
         同名 ``PAPERBRIDGE_OCR_*`` 环境变量可用于服务进程配置，避免把
         部署地址硬编码进文档缓存或源码。
@@ -367,6 +380,13 @@ class PaddleOcrVlParser:
             if vl_server_url is not None
             else os.environ.get("PAPERBRIDGE_OCR_VL_SERVER_URL", "")
         ).strip()
+        self.paddlex_version = _installed_version("paddlex")
+        requested_version = (pipeline_version or os.environ.get("PAPERBRIDGE_OCR_PIPELINE_VERSION", "")).strip()
+        self.pipeline_version = requested_version or (
+            "1.8" if not self.vl_backend and _supports_v18(self.paddlex_version) else "1.6"
+        )
+        if self.pipeline_version not in {"1.6", "1.8"}:
+            raise ValueError("本地 PaddleOCR-VL 流水线版本须为 1.6 或 1.8")
         raw_concurrency = (
             str(vl_max_concurrency)
             if vl_max_concurrency is not None
@@ -448,7 +468,13 @@ class PaddleOcrVlParser:
             if c not in os.environ.get("PATH", ""):
                 os.environ["PATH"] = c + os.pathsep + os.environ.get("PATH", "")
 
+    @property
+    def pipeline_name(self) -> str:
+        return f"PaddleOCR-VL-{self.pipeline_version}"
+
     def is_available(self) -> bool:
+        if self.pipeline_version == "1.8":
+            return _supports_v18(self.paddlex_version)
         try:
             import paddleocr  # noqa: F401
         except ImportError:
@@ -470,16 +496,11 @@ class PaddleOcrVlParser:
         只读包版本号，不加载模型。模型或推理引擎升级后签名变化，
         旧 raw 缓存自动失效（见 orchestrator._raw_cache_valid）。
         """
-        try:
-            import paddleocr  # noqa: F401
-            import paddlex  # noqa: F401
-
-            package_sig = (
-                f"paddleocr-{paddleocr.__version__}|"
-                f"paddlex-{paddlex.__version__}|{PaddleOcrVlParser.PIPELINE_VERSION}"
-            )
-        except ImportError:
-            package_sig = f"unknown|{PaddleOcrVlParser.PIPELINE_VERSION}"
+        package_sig = (
+            f"{self.pipeline_name}|paddlex-{self.paddlex_version}|"
+            f"paddleocr-{_installed_version('paddleocr')}|"
+            f"paddle-{_installed_version('paddlepaddle-gpu') or _installed_version('paddlepaddle')}"
+        )
         profile = (
             f"backend={self.vl_backend or 'local'}|"
             f"queues={int(bool(self.use_queues))}|"
@@ -507,20 +528,47 @@ class PaddleOcrVlParser:
             raise RuntimeError(f"PaddleOCR-VL 加载失败：{self._load_error}")
         self._load_attempted = True
         self._add_cuda_dll_dirs()
+        logger.info("正在加载 %s 流水线（后端=%s）", self.pipeline_name, self.vl_backend or "local")
+        started = time.monotonic()
         try:
-            from paddleocr import PaddleOCRVL
-        except ImportError as e:
-            self._load_error = (
-                "未安装 paddleocr/paddlepaddle。请先安装 OCR 依赖（pip install "
-                f"\"paperbridge[ocr]\" 或直接安装 paddleocr）: {e}"
-            )
-            raise RuntimeError(self._load_error)
+            self._ocr = self._create_v18() if self.pipeline_version == "1.8" else self._create_legacy()
+        except Exception as error:
+            self._load_error = f"{type(error).__name__}: {error}"
+            raise RuntimeError(self._load_error) from error
+        logger.info("%s 加载完成，耗时 %.1fs", self.pipeline_name, time.monotonic() - started)
+
+    def _create_v18(self):
+        from paddlex import create_pipeline
+        from paddlex.inference import load_pipeline_config
+
+        config = deepcopy(load_pipeline_config(self.pipeline_name))
+        # Keep memory bounded on desktop GPUs, even for high-resolution PDFs.
+        config["batch_size"] = self.page_batch_size or 2
+        config["use_queues"] = bool(self.use_queues)
+        layout = config["SubModules"]["LayoutDetection"]
+        layout["batch_size"] = 1
+        if self.layout_merge_bboxes_mode:
+            layout["layout_merge_bboxes_mode"] = self.layout_merge_bboxes_mode
+        recognition = config["SubModules"]["VLRecognition"]
+        if self.model_dir:
+            recognition["model_dir"] = self.model_dir
+        if self.vl_backend:
+            backend = {"vllm": "vllm-server", "sglang": "sglang-server"}.get(self.vl_backend, self.vl_backend)
+            recognition["genai_config"] = {"backend": backend, "server_url": self.vl_server_url}
+            if self.vl_max_concurrency is not None:
+                recognition["genai_config"]["max_concurrency"] = self.vl_max_concurrency
+        if self.use_tensorrt:
+            layout["engine_config"] = {"run_mode": "trt_fp16" if self.precision == "fp16" else "trt_fp32"}
+        return create_pipeline(config=config, device=None if self.device == "auto" else self.device,
+                               use_hpip=self.enable_hpi)
+
+    def _create_legacy(self):
+        from paddleocr import PaddleOCRVL
 
         # 空 kwargs 是官方默认配置（PaddleOCRVL()）。不要在这里关闭预处理、
         # 修改布局合并策略或指定流水线版本，否则本地结果不再能与官方体验页对齐。
         kwargs: dict[str, Any] = {}
         if self.page_batch_size:
-            from copy import deepcopy
             from paddlex.inference import load_pipeline_config
 
             config = deepcopy(load_pipeline_config("PaddleOCR-VL-1.6"))
@@ -554,18 +602,7 @@ class PaddleOcrVlParser:
             kwargs["use_tensorrt"] = True
         if self.precision:
             kwargs["precision"] = self.precision
-        logger.info(
-            "正在加载 PaddleOCR-VL-%s 流水线（后端=%s，首次使用会下载模型）",
-            self.PIPELINE_VERSION,
-            self.vl_backend or "local",
-        )
-        t0 = time.time()
-        try:
-            self._ocr = PaddleOCRVL(**kwargs)
-        except Exception as e:  # noqa: BLE001
-            self._load_error = f"{type(e).__name__}: {e}"
-            raise RuntimeError(self._load_error) from e
-        logger.info("PaddleOCR-VL 流水线加载完成，耗时 %.1fs", time.time() - t0)
+        return PaddleOCRVL(**kwargs)
 
     def _document_pages(self, pdf_path, predict_kwargs):
         """Stream completed pages once; a temporary upstream failure retries only the unread tail."""
@@ -723,7 +760,8 @@ class PaddleOcrVlParser:
                 free_mb = 0
             if response.returncode or free_mb < 4096:
                 raise RuntimeError("空闲显存不足 4 GB，已跳过原生公式复核，原结果已保留")
-            parser = PaddleOcrVlParser(device=self.device,vl_backend="",vl_server_url="",use_queues=False)
+            parser = PaddleOcrVlParser(device=self.device, vl_backend="", vl_server_url="", use_queues=False,
+                                       pipeline_version=self.pipeline_version)
             self._native_regions = parser
         text = parser.recognize_region(image_path,kind)
         self._prefer_native_regions = True

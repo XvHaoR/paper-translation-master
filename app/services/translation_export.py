@@ -21,9 +21,11 @@ from app.rendering.markdown_exporter import render_markdown
 from app.rendering.markdown_util import markdown_table_to_html, normalize_bare_math
 from app.services import translator
 from app.services.figure_export import export_figures
+from app.services.figure_recovery import uses_caption_recovery
 from app.services.offline_reader import render_sections, copy_runtime
 
 EXPORT_VERSION = 14
+FIGURE_RECOVERY_VERSION = 2
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -140,7 +142,10 @@ def create_ocr_export(doc_dir: Path) -> dict:
     """Persist the OCR version without checking LLM settings or translating."""
     doc_dir = artifact_path(doc_dir)
     source = (doc_dir / "document.json").read_bytes()
+    data = json.loads(source)
     identity = {"schema": EXPORT_VERSION, "kind": "ocr", "source_sha256": hashlib.sha256(source).hexdigest()}
+    if not data.get("editor_prepared") and uses_caption_recovery(data):
+        identity["figure_recovery"] = FIGURE_RECOVERY_VERSION
     export_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
     target = doc_dir / "ocr" / export_id
     with _locks_guard:
@@ -151,7 +156,6 @@ def create_ocr_export(doc_dir: Path) -> dict:
         target.parent.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".ocr-", dir=target.parent))
         try:
-            data = json.loads(source)
             blocks = _export_blocks(data, doc_dir, staging)
             from app.services.ocr_edit import editor_payload, write_editor_files
             editor = editor_payload(data, blocks)
@@ -190,6 +194,7 @@ def create_translation(doc_dir: Path, config: dict, cache: translator.TranslateC
     doc_dir = artifact_path(doc_dir)
     input_dir = artifact_path(source_dir) if source_dir else doc_dir
     source = (input_dir / "document.json").read_bytes()
+    data = json.loads(source)
     identity = {
         "schema": EXPORT_VERSION,
         "source_sha256": hashlib.sha256(source).hexdigest(),
@@ -199,6 +204,8 @@ def create_translation(doc_dir: Path, config: dict, cache: translator.TranslateC
         "model": config.get("llm_model", ""),
         "lang_to": config.get("lang_to") or "zh",
     }
+    if not data.get("editor_prepared") and uses_caption_recovery(data):
+        identity["figure_recovery"] = FIGURE_RECOVERY_VERSION
     temperature = translator.parse_temperature(config.get("llm_temperature"))
     if temperature is not None:
         identity["temperature"] = temperature
@@ -218,7 +225,6 @@ def create_translation(doc_dir: Path, config: dict, cache: translator.TranslateC
             return {**json.loads((target / "manifest.json").read_text(encoding="utf-8")), "cached": True}
         if not translator.translate_enabled(config):
             raise ValueError("翻译未配置：请在 论文翻译大师 翻译设置填写服务地址与模型")
-        data = json.loads(source)
         # Translator consumes IR on disk. Normalized list text must also be visible
         # there, so translate_batch handles items-only lists itself.
         wanted = [b["id"] for b in data.get("blocks", [])

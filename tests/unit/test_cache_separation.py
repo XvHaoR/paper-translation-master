@@ -365,6 +365,45 @@ def test_official_queue_batch_returns_one_result_per_page():
     assert calls[0][1] == {"use_queues": True}
 
 
+def test_vl18_selects_official_layout_and_vllm_recognition(monkeypatch):
+    import sys
+    import types
+    from app.parsing import paddleocr_vl
+
+    base_config = {"SubModules": {"LayoutDetection": {}, "VLRecognition": {}}}
+    created = {}
+    paddlex = types.ModuleType("paddlex")
+    inference = types.ModuleType("paddlex.inference")
+
+    def create_pipeline(**kwargs):
+        created.update(kwargs)
+        return object()
+
+    def load_pipeline_config(name):
+        assert name == "PaddleOCR-VL-1.8"
+        return base_config
+
+    paddlex.create_pipeline = create_pipeline
+    inference.load_pipeline_config = load_pipeline_config
+    monkeypatch.setitem(sys.modules, "paddlex", paddlex)
+    monkeypatch.setitem(sys.modules, "paddlex.inference", inference)
+    monkeypatch.setattr(paddleocr_vl, "_installed_version", lambda name: "3.8.0" if name == "paddlex" else "")
+    url = "http://127.0.0.1:8228/v1"
+    parser = PaddleOcrVlParser(
+        pipeline_version="1.8", vl_backend="vllm", vl_server_url=url,
+        vl_max_concurrency=8, use_queues=True,
+    )
+    assert parser.is_available()
+    parser._load()
+    assert created["config"]["SubModules"] == {
+        "LayoutDetection": {"batch_size": 1},
+        "VLRecognition": {"genai_config": {"backend": "vllm-server", "server_url": url, "max_concurrency": 8}},
+    }
+    assert created["config"]["batch_size"] == 2
+    assert created["config"]["use_queues"]
+    assert base_config["SubModules"]["VLRecognition"] == {}
+
+
 def test_runtime_recognizer_is_reused(monkeypatch, tmp_path):
     import app.parsing.paddleocr_vl as paddle_module
 

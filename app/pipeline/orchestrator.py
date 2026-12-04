@@ -240,6 +240,11 @@ class Orchestrator:
             result.errors.append("页码范围未包含有效页面")
             return result
 
+        # Resolve the local model identity before trusting a saved service cache.
+        # Changing engines does not require loading weights to compare versions.
+        official_recognizer = self._resolve_recognizer(opts) if mode == "official" else None
+        official_model = getattr(official_recognizer, "pipeline_name", None)
+
         # 2. 缓存命中（须匹配解析器缓存版本，算法升级后旧缓存自动失效）
         if (
             not opts.force
@@ -253,6 +258,7 @@ class Orchestrator:
                 version = self._mode_cache_version(mode)
                 if (ir.document.parser.get("cache_version") != version
                         or settings.get("ocr_mode") != mode
+                        or (official_model and ir.document.parser.get("version") != official_model)
                         or (mode == "layout" and ir.document.parser.get("auto_parser_version") != version)
                         or (mode in {"layout", "cloud", *mineru_client.MODES} and settings.get("pages") != pages)):
                     logger.info("解析器缓存版本升级，旧文档重新解析")
@@ -289,7 +295,7 @@ class Orchestrator:
             return self._convert_rapid(pdf_path, pre, pages, opts, doc_dir, result, report, t0)
 
         # 识别器可用性
-        recognizer = self._resolve_recognizer(opts)
+        recognizer = official_recognizer if mode == "official" else self._resolve_recognizer(opts)
         if mode in {"official", "cloud"}:
             return self._convert_official(
                 pdf_path=pdf_path,
@@ -560,7 +566,7 @@ class Orchestrator:
         recognize_document = getattr(recognizer, "recognize_document", None)
         if recognizer is None or not callable(recognize_document):
             result.errors.append(
-                "官方模式需要 PaddleOCR-VL；请在论文翻译大师运行环境安装 paddleocr 和 paddlepaddle-gpu。"
+                "官方模式需要 PaddleOCR-VL；请在论文翻译大师运行环境安装 PaddleX OCR 和 PaddlePaddle GPU。"
             )
             result.duration_ms = int((time.time() - started_at) * 1000)
             return result
@@ -589,7 +595,7 @@ class Orchestrator:
                 page_count=pre.page_count,
                 parser={
                     "name": "paddleocr-vl-cloud" if getattr(recognizer, "supports_page_selection", False) else "paddleocr-vl-official",
-                    "version": "PaddleOCRVL()",
+                    "version": getattr(recognizer, "pipeline_name", "PaddleOCRVL()"),
                     "cache_version": self._cache_version(),
                     "settings": {"ocr_mode": mode, **({"pages": pages} if mode == "cloud" else {})},
                 },
@@ -852,10 +858,13 @@ class Orchestrator:
                 accelerator = os.environ.get(
                     "PAPERBRIDGE_OFFICIAL_ACCELERATOR", ""
                 ).strip().lower()
-                if accelerator == "fastdeploy-vl16":
+                if accelerator in {"fastdeploy-vl16", "fastdeploy-vl18", "vllm-vl18"}:
                     from app.parsing.paddleocr_vl import PaddleOcrVlParser
 
-                    parser = PaddleOcrVlParser(device=device)
+                    backend = {"fastdeploy-vl18": "fastdeploy-server", "vllm-vl18": "vllm"}.get(accelerator)
+                    parser = PaddleOcrVlParser(
+                        device=device, vl_backend=backend, pipeline_version="1.8" if backend else "1.6",
+                    )
                     if not parser.is_available():
                         return None
                     self._runtime_recognizers[profile] = parser

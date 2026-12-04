@@ -229,8 +229,10 @@ def test_official_mode_prefers_verified_fastdeploy_vl16(workspace, monkeypatch):
     monkeypatch.setenv("PAPERBRIDGE_OFFICIAL_ACCELERATOR", "fastdeploy-vl16")
 
     class FastDeployMock:
-        def __init__(self, *, device):
+        def __init__(self, *, device, vl_backend, pipeline_version):
             self.device = device
+            assert vl_backend is None
+            assert pipeline_version == "1.6"
 
         def is_available(self):
             return True

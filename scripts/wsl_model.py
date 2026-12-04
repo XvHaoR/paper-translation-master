@@ -21,8 +21,9 @@ class StartupCancelled(RuntimeError):
     pass
 
 
-def command(*args, timeout=15, check=True):
-    return subprocess.run(["wsl", "-u", "root", "-e", *args], capture_output=True,
+def command(*args, timeout=15, check=True, as_user=False):
+    prefix = ["wsl", "-e"] if as_user else ["wsl", "-u", "root", "-e"]
+    return subprocess.run([*prefix, *args], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout,
                           check=check, creationflags=NO_WINDOW)
 
@@ -55,13 +56,24 @@ def check_gpu_memory():
 
 
 class WSLModel:
-    def __init__(self):
+    def __init__(self, user_unit=None):
         self.lock = acquire_model_lock()
+        self.unit = user_unit or UNIT
+        self.user_service = user_unit is not None
         self.cancelled = threading.Event()
         self.mutation = threading.Lock()
         self.closed = False
         self.configured = False
         self.started_here = False
+
+    def _control(self, verb, *options, timeout=15, check=True):
+        if self.user_service:
+            return command("systemctl", "--user", verb, *options, self.unit,
+                           timeout=timeout, check=check, as_user=True)
+        return command("systemctl", verb, *options, self.unit, timeout=timeout, check=check)
+
+    def _state(self):
+        return self._control("show", "--property=ActiveState", "--value").stdout.strip()
 
     def start(self, ready, timeout=240):
         with self.mutation:
@@ -70,23 +82,24 @@ class WSLModel:
             # An existing warm model is retained; no extra model or VRAM needed.
             if ready():
                 return
-            state = command("systemctl", "show", UNIT, "--property=ActiveState", "--value").stdout.strip()
+            state = self._state()
             if state not in {"active", "activating", "reloading"}:
                 check_gpu_memory()
-                command("python3", "-c", "from pathlib import Path; p=Path(" + repr(OVERRIDE) +
-                        "); p.parent.mkdir(parents=True,exist_ok=True); p.write_text('[Service]\\nRestart=no\\n')")
-                self.configured = True
-                command("systemctl", "daemon-reload")
-                command("systemctl", "reset-failed", UNIT, check=False)
+                if not self.user_service:
+                    command("python3", "-c", "from pathlib import Path; p=Path(" + repr(OVERRIDE) +
+                            "); p.parent.mkdir(parents=True,exist_ok=True); p.write_text('[Service]\\nRestart=no\\n')")
+                    self.configured = True
+                    command("systemctl", "daemon-reload")
+                self._control("reset-failed", check=False)
                 self.started_here = True
-                command("systemctl", "start", UNIT, timeout=30)
+                self._control("start", timeout=30)
         deadline = time.monotonic() + timeout
         while not self.cancelled.is_set() and time.monotonic() < deadline:
             if ready():
                 return
-            state = command("systemctl", "show", UNIT, "--property=ActiveState", "--value").stdout.strip()
+            state = self._state()
             if state in {"inactive", "failed", "deactivating"}:
-                raise RuntimeError("OCR 模型启动失败，已停止自动重启。请查看 FastDeploy 日志并检查显存后重试。")
+                raise RuntimeError(f"OCR 模型启动失败，已停止自动重启。请查看 {self.unit} 的日志并检查显存。")
             self.cancelled.wait(1)
         if self.cancelled.is_set():
             raise StartupCancelled("Zotero 已取消启动")
@@ -106,15 +119,15 @@ class WSLModel:
             self.lock.close()
 
     def _stop_unit(self):
-        command("systemctl", "stop", "--no-block", UNIT)
+        self._control("stop", "--no-block")
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
-            state = command("systemctl", "show", UNIT, "--property=ActiveState", "--value").stdout.strip()
+            state = self._state()
             if state in {"inactive", "failed"}:
                 return
             time.sleep(.25)
-        command("systemctl", "kill", "--kill-whom=all", "--signal=SIGKILL", UNIT, check=False)
-        command("systemctl", "stop", UNIT, timeout=15)
-        state = command("systemctl", "show", UNIT, "--property=ActiveState", "--value").stdout.strip()
+        self._control("kill", "--kill-whom=all", "--signal=SIGKILL", check=False)
+        self._control("stop")
+        state = self._state()
         if state not in {"inactive", "failed"}:
             raise RuntimeError("OCR 模型尚未完全停止，请重试停止服务")

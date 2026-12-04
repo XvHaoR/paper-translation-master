@@ -22,6 +22,38 @@ GPU 安装器暂不自动支持 RTX 50 系列、AMD／Intel GPU。CPU 版不使�
 
 首次需要联网下载数 GB 依赖及模型，模型齐备后可以本地识别。安装窗口显示进度和错误，失败后可重试并复用下载缓存；不修改系统 PATH 或覆盖系统 Python。
 
+## PaddleOCR-VL 1.8
+
+本仓库源码已支持 Windows NVIDIA GPU 原生运行 1.8。GitHub 上现有的 GPU 安装器仍安装 1.6。可按 [安装器构建说明](../packaging/installer/README.md#维护与构建) 从当前源码构建 1.8 安装器。也可在已有 PaddlePaddle GPU 环境中执行下列命令，保留原环境以便回退。
+
+```powershell
+python -m pip install -r packaging/installer/requirements-runtime.txt
+```
+
+在 Zotero「文献处理 → 本地 OCR 引擎」选择「自定义环境」和「本机 Python OCR」，项目目录指向当前源码，Python 路径指向安装了 OCR 依赖的环境。PaddleX 3.8 环境会选用 1.8，已有 1.6 环境可继续使用。完成模型下载后可以离线识别。
+
+### 可选的 WSL vLLM 加速
+
+需要 Windows x64、能使用 NVIDIA GPU 的默认 WSL 2 发行版和 systemd。布局检测仍由 PaddleX 3.8 执行。vLLM 负责文字、公式和表格识别。以下是 RTX 3060 12 GB 上验证过的配置，插件启动前至少需要约 6 GB 空闲显存。
+
+1. 在 WSL 安装 vLLM 0.19.0，并准备飞桨发布的 1.8 模型权重。版本及模型下载见 [官方部署文档](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PaddleOCR-VL/PaddleOCR-VL-1.8.html#serving-the-vlm-with-vllm)。
+2. 保存下列文件到 WSL 的 `~/.config/systemd/user/paperloom-vl18-vllm.service`。把 `/path/to/vllm` 和 `/path/to/model` 替换成 WSL 中 vLLM 可执行文件和模型目录的绝对路径。运行 `systemctl --user daemon-reload`。
+
+```ini
+[Unit]
+Description=Paper Translation Master PaddleOCR-VL 1.8 vLLM
+
+[Service]
+Type=simple
+ExecStart=/path/to/vllm serve /path/to/model --served-model-name PaddleOCR-VL-1.8-0.9B --trust-remote-code --host 127.0.0.1 --port 8228 --max-model-len 16384 --max-num-batched-tokens 8192 --max-num-seqs 8 --gpu-memory-utilization 0.42 --no-enable-prefix-caching --mm-processor-cache-gb 0 --limit-mm-per-prompt '{"image":1}' --enforce-eager
+Restart=no
+TimeoutStopSec=15s
+```
+
+3. 在 Zotero 所用的**本地 OCR 项目目录**中创建 `scripts/vl18-accelerator`，文件内容为 `vllm`。保持运行方式为「本机 Python OCR」。插件会预热或按需启动该用户服务，验证模型实际识别能力，并在空闲、手动关闭或退出 Zotero 时停止由它启动的服务。删除该配置文件并停止本地 OCR 后，下次启动会用原生推理。
+
+已有 1.8 FastDeploy 环境也可使用相同机制。将用户服务命名为 `paperloom-vl18-fastdeploy.service`，令它在 `127.0.0.1:8218` 提供 `PaddleOCR-VL-1.8-0.9B`，将配置文件内容改为 `fastdeploy`。显存不足时可用 vLLM 或原生运行。
+
 ## 修复安装或从历史版本升级
 
 ### 通过安装器安装的用户

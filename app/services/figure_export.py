@@ -12,6 +12,7 @@ import re
 import shutil
 
 from app.models.ir import Block, BlockType
+from app.services.figure_recovery import recover_composite_figures, uses_caption_recovery
 
 _CAPTION = re.compile(r"^\s*(?:fig(?:ure)?\.?\s*\d+|图\s*\d+)", re.I)
 _IMAGE_BOX = re.compile(r"_box_([\d.]+)_([\d.]+)_([\d.]+)_([\d.]+)\.")
@@ -60,8 +61,11 @@ def export_figures(blocks: list[Block], data: dict, root: Path, output: Path) ->
     groups, removed = {}, set()
     document = None
     pdf = root / "original.pdf"
+    use_geometry = uses_caption_recovery(data)
+    if use_geometry:
+        groups, removed = recover_composite_figures(blocks, sizes, pdf, output)
     try:
-        for index, caption in enumerate(blocks):
+        for index, caption in enumerate([] if use_geometry else blocks):
             if caption.type is not BlockType.CAPTION or not _CAPTION.match(caption.content.text or "") or not caption.bbox:
                 continue
             members = []

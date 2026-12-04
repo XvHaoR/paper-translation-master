@@ -36,7 +36,8 @@ Zotero 自动发现注册。模型下载阶段显示官方下载字节进度；�
 
 `release.json` 是品牌、版本和目录名的单一来源；安装器不依赖开发机用户名/路径。
 固定 Python 3.13.17、pip 26.2.2、Paddle GPU 3.3.1（官方 cu126 源）、
-PaddleOCR 3.7.0、PaddleX 3.7.2，其他直接依赖见 `requirements-runtime.txt`。
+PaddleX OCR 3.8.0 和 PaddleOCR-VL 1.8，其他直接依赖见 `requirements-runtime.txt`。
+已有 1.6 安装器及环境可继续使用。1.8 可从本仓库构建 GPU 安装器，或参照 [本地 OCR 1.8](../../docs/INSTALLATION.md#paddleocr-vl-18) 配置。
 CPython 和 pip 启动文件采用固定 HTTPS 下载及 SHA-256 校验，Pip 使用 HTTPS 包索引，
 直接依赖固定版本、传递依赖由 Pip 解决；这不是完整的离线依赖锁文件。
 

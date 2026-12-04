@@ -133,11 +133,14 @@ def acquire_lock(root: Path, workspace: str | None = None):
     return lock
 
 
-def probe_warm_model(update) -> None:
+def probe_warm_model(update, base_url=None, expected_model=None) -> None:
     """One slow/failed warm-up request is not evidence that a restart is needed."""
     for attempt in range(2):
         try:
-            probe_vlm()
+            if base_url is None:
+                probe_vlm()
+            else:
+                probe_vlm(base_url, expected_model=expected_model)
             return
         except Exception:
             if attempt:
@@ -276,25 +279,41 @@ def run(args) -> int:
                 raise RuntimeError("RapidOCR 版使用本地 CPU，请在设置中将后端改为 local")
         env["PAPERBRIDGE_WORKSPACE"] = str(Path(args.workspace).resolve() if args.workspace
                                           else Path(env.get("PAPERBRIDGE_WORKSPACE", root / "workspace")).resolve())
-        if args.backend == "wsl":
+        accelerator = None
+        if os.name == "nt" and args.backend == "local" and requested_mode == "official":
+            choice = root / "scripts" / "vl18-accelerator"
+            if choice.is_file():
+                accelerator = choice.read_text(encoding="utf-8").strip()
+                if accelerator not in {"fastdeploy", "vllm"}:
+                    raise ValueError("1.8 加速配置须为 fastdeploy 或 vllm")
+        accelerate_vl18 = accelerator is not None
+        if args.backend == "wsl" or accelerate_vl18:
             # All frozen runtime directories share this one model ownership lock.
             # Cleanup cannot race the assignment and leave a late model behind.
             with cleanup_lock:
                 if cleaned or not lease_valid(lease, instance):
                     raise StartupCancelled("Zotero 已取消启动")
-                model = WSLModel()
+                model = WSLModel(user_unit=f"paperloom-vl18-{accelerator}.service") if accelerate_vl18 else WSLModel()
                 owns_keepalive = launcher.ensure_wsl_keepalive(root)
             update("starting_ocr", "正在启动 WSL OCR 服务…")
             update("loading_model", "正在加载 OCR 模型，首次启动可能需要几分钟…")
-            model.start(lambda: launcher.is_up(launcher.VLM_URL))
+            base_url = launcher.VLM_URL.removesuffix("/models")
+            if accelerate_vl18:
+                model_port = 8228 if accelerator == "vllm" else 8218
+                base_url = f"http://127.0.0.1:{model_port}/v1"
+            model.start(lambda: launcher.is_up(base_url + "/models"))
             update("checking_ocr", "正在检查 OCR 模型实际识别能力…")
             # A failed probe stops this attempt; it must not create restart loops.
-            probe_warm_model(update)
+            if accelerate_vl18:
+                probe_warm_model(update, base_url, "PaddleOCR-VL-1.8-0.9B")
+                env["PAPERBRIDGE_OCR_PIPELINE_VERSION"] = "1.8"
+            else:
+                probe_warm_model(update)
             env.update({
-                "PAPERBRIDGE_OFFICIAL_ACCELERATOR": "fastdeploy-vl16",
-                "PAPERBRIDGE_OCR_VL_BACKEND": "fastdeploy-server",
-                "PAPERBRIDGE_OCR_VL_SERVER_URL": "http://127.0.0.1:8185/v1",
-                "PAPERBRIDGE_OCR_VL_MAX_CONCURRENCY": "4",
+                "PAPERBRIDGE_OFFICIAL_ACCELERATOR": f"{accelerator}-vl18" if accelerate_vl18 else "fastdeploy-vl16",
+                "PAPERBRIDGE_OCR_VL_BACKEND": "vllm" if accelerator == "vllm" else "fastdeploy-server",
+                "PAPERBRIDGE_OCR_VL_SERVER_URL": base_url,
+                "PAPERBRIDGE_OCR_VL_MAX_CONCURRENCY": "8" if accelerate_vl18 else "4",
                 "PAPERBRIDGE_OCR_USE_QUEUES": "true",
                 "PAPERBRIDGE_OCR_PAGE_BATCH_SIZE": "2",
             })

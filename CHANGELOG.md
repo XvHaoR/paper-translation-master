@@ -1,5 +1,11 @@
 # 更新记录
 
+## 未发布 · PaddleOCR-VL 1.8 与组图
+
+- 本地 OCR 适配 PaddleOCR-VL 1.8，支持原生 GPU 推理和可选的 WSL vLLM／FastDeploy。
+- 依据编号图注和版面位置，从 PDF 恢复拆开的组图。图注保持可搜索并保留各自的 PDF 定位，证据不足时保留独立图块。
+- OCR 和译文导出使用相同的组图逻辑，已保存或手动编辑的附件继续可读。[1.8 安装与加速](docs/INSTALLATION.md#paddleocr-vl-18)
+
 ## 0.8.4 · Codex MCP 与多语言界面
 
 - Codex 可在本机查看 Zotero 的文献信息、已保存的识别原文和译文。修改 OCR 文本、类型、条目标题或摘要，均需在 Zotero 中逐项确认。[连接说明](docs/CODEX_MCP.md)
