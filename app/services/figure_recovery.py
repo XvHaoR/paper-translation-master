@@ -1,4 +1,4 @@
-"""Recover figures split into multiple outputs by the local VL 1.8 layout model."""
+"""Recover figures split into multiple outputs by the VL 1.8 layout model."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -23,7 +23,7 @@ _PAGE_FURNITURE = {BlockType.PAGE_HEADER, BlockType.PAGE_FOOTER, BlockType.PAGE_
 def uses_caption_recovery(data: dict) -> bool:
     parser = data.get("document", {}).get("parser", {})
     return (
-        parser.get("name") == "paddleocr-vl-official"
+        parser.get("name") in {"paddleocr-vl-official", "paddleocr-vl-cloud"}
         and parser.get("version") == "PaddleOCR-VL-1.8"
     )
 

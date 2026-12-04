@@ -6,11 +6,13 @@ Paper Translation Master muestra el PDF junto al texto reconocido o la traducci�
 
 La interfaz admite chino simplificado, chino tradicional, inglés, japonés, español, francés y alemán. Por defecto usa el idioma de Zotero. Para cambiarlo, abre Ajustes → Apariencia de lectura → Idioma de la interfaz y reinicia Zotero. [Conexión con Codex MCP y aprobación de cambios](../CODEX_MCP.md)
 
-## Instalar la versión 0.8.4
+## Instalar la versión 0.8.5
 
-1. Descarga el paquete completo para Zotero 7–10. La edición para Mac requiere un chip de Apple y macOS 14 o posterior. [Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-windows-x64-0.8.4.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-macos-arm64-0.8.4.zip)
+1. Descarga el paquete completo para Zotero 7–10. La edición para Mac requiere un chip de Apple y macOS 14 o posterior. [Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-windows-x64-0.8.5.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-macos-arm64-0.8.5.zip)
 2. Cierra Zotero, descomprime el ZIP en una carpeta permanente y ejecuta `Install.cmd` en Windows o `Install.command` en macOS.
 3. Abre los complementos de Zotero desde **Herramientas**. En el menú del engranaje, elige instalar desde un archivo y selecciona el XPI de esa carpeta. Reinicia Zotero. Para actualizar, repite ambos pasos.
+
+El OCR en la nube de PaddleOCR utiliza PaddleOCR-VL 1.8 en ambas plataformas. Puedes seguir usando tu token de acceso de AI Studio.
 
 ## Probar con un artículo
 

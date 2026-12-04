@@ -6,12 +6,14 @@
 
 外掛介面支援簡體中文、繁體中文、英文、日文、西班牙文、法文與德文。預設跟隨 Zotero，也可在「設定 → 閱讀外觀 → 介面語言」選擇，重新啟動 Zotero 後生效。[連線 Codex MCP 與審閱修改](../CODEX_MCP.md)
 
-## 安裝 0.8.4
+## 安裝 0.8.5
 
-1. 下載適用於 Zotero 7–10 的完整套件。Windows 使用 x64 版，Mac 使用 Apple 晶片版，系統須為 macOS 14 或以上。[Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-windows-x64-0.8.4.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-macos-arm64-0.8.4.zip)
+1. 下載適用於 Zotero 7–10 的完整套件。Windows 使用 x64 版，Mac 使用 Apple 晶片版，系統須為 macOS 14 或以上。[Windows x64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-windows-x64-0.8.5.zip) · [macOS arm64](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-macos-arm64-0.8.5.zip)
 2. 結束 Zotero，把 ZIP 解壓縮到要長期保留的資料夾。Windows 執行 `Install.cmd`，macOS 執行 `Install.command`。升級時也要執行新版安裝指令碼。
 3. 開啟 Zotero，選「工具 → 外掛程式」，從齒輪選單選擇「從檔案安裝」，安裝同一資料夾中的 XPI，再重新啟動。
 4. 外掛介面會跟隨 Zotero 的語言。要讓論文也翻譯成繁體中文，另外在外掛設定的「譯文目標語言」填入 `zh-TW`。
+
+Windows 與 macOS 版的飛槳雲端 OCR 皆使用 PaddleOCR-VL 1.8，可沿用已儲存的 AI Studio Access Token。
 
 ## 辨識、翻譯與對照閱讀
 

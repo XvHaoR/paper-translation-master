@@ -240,9 +240,9 @@ class Orchestrator:
             result.errors.append("页码范围未包含有效页面")
             return result
 
-        # Resolve the local model identity before trusting a saved service cache.
+        # Resolve the model identity before trusting a saved service cache.
         # Changing engines does not require loading weights to compare versions.
-        official_recognizer = self._resolve_recognizer(opts) if mode == "official" else None
+        official_recognizer = self._resolve_recognizer(opts) if mode in {"official", "cloud"} else None
         official_model = getattr(official_recognizer, "pipeline_name", None)
 
         # 2. 缓存命中（须匹配解析器缓存版本，算法升级后旧缓存自动失效）
@@ -295,7 +295,7 @@ class Orchestrator:
             return self._convert_rapid(pdf_path, pre, pages, opts, doc_dir, result, report, t0)
 
         # 识别器可用性
-        recognizer = official_recognizer if mode == "official" else self._resolve_recognizer(opts)
+        recognizer = official_recognizer if mode in {"official", "cloud"} else self._resolve_recognizer(opts)
         if mode in {"official", "cloud"}:
             return self._convert_official(
                 pdf_path=pdf_path,

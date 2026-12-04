@@ -4,7 +4,7 @@
 
 ## 连接
 
-1. 在 Zotero 安装 0.8.4 XPI。已安装的融合版运行环境可继续使用。
+1. 在 Zotero 安装 0.8.4 或更新版本的 XPI。升级到最新版时，按[安装教程](TUTORIAL.md)一并更新运行环境。
 2. 在「工具 → 论文翻译大师 → 设置 → Codex MCP」勾选「启用 Codex MCP」，点击「复制 Codex 配置」。
 3. 将复制的完整配置贴到 Codex 的用户 `config.toml`。默认位置在用户目录下的 `.codex/config.toml`。已有 `[mcp_servers.paperloom]` 时，更新那个配置段即可。粘贴后重启 Codex。
 4. 在 Zotero 选中文献或打开 PDF，向 Codex 输入「读取我在 Zotero 选中的论文，概括研究方法，并列出相关 PDF 页码」。

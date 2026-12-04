@@ -4,9 +4,9 @@
 
 在 Zotero 里并排读论文原文和译文。选中段落可以回到 PDF，发现图注错位可以移回图下，记不清论文标题时可以用中文描述找回读过的段落。识别结果与译文保存为 Zotero 附件，下次打开可直接阅读。
 
-**当前推荐版本为 0.8.4。** Windows 和 Apple 芯片 Mac 使用同一套阅读、批注、编辑和检索功能。升级时请同时安装对应平台的运行环境和包内 XPI。
+**当前推荐版本为 0.8.5。** Windows 和 Apple 芯片 Mac 的飞桨云端 OCR 已升级至 PaddleOCR-VL 1.8，可沿用已保存的 AI Studio Access Token。升级时请运行完整包内的安装脚本，并安装包内 XPI。
 
-0.8.4 加入本机 Codex MCP。Codex 可以查看已保存的解析结果和译文，提出 OCR 文本、类型、条目标题或摘要的修改，待你在 Zotero 中批准后才保存。[Codex MCP 连接与审批](docs/CODEX_MCP.md)
+本机 Codex MCP 支持查看已保存的解析结果和译文。Codex 提出的 OCR 文本、类型、条目标题或摘要修改，由你在 Zotero 中批准后保存。[Codex MCP 连接与审批](docs/CODEX_MCP.md)
 
 插件界面支持简体中文、繁體中文、English、日本語、Español、Français 和 Deutsch。默认跟随 Zotero，也可在「设置 → 阅读外观」手动选择，重启后生效。译文目标语言在「文献处理」中单独设置。
 
@@ -14,27 +14,27 @@
 
 | 平台 | 完整安装包 | 解压后运行 |
 | --- | --- | --- |
-| Windows 10／11 x64 | [下载 Windows 版](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-windows-x64-0.8.4.zip) | `Install.cmd` |
-| macOS 14 及以上，Apple 芯片（M 系列） | [下载 macOS 版](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-macos-arm64-0.8.4.zip) | `Install.command` |
+| Windows 10／11 x64 | [下载 Windows 版](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-windows-x64-0.8.5.zip) | `Install.cmd` |
+| macOS 14 及以上，Apple 芯片（M 系列） | [下载 macOS 版](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-macos-arm64-0.8.5.zip) | `Install.command` |
 
-支持 Zotero 7–10。关闭 Zotero，把 ZIP 解压到长期保留的目录，运行上表中的安装文件。重新打开 Zotero，在「工具 → 插件 → 齿轮 → 从文件安装」选择同目录的 XPI。[图文使用教程](docs/TUTORIAL.md) · [macOS 安装说明](docs/MACOS.md) · [发布说明和 SHA-256 校验值](https://github.com/XvHaoR/paper-translation-master/releases/tag/v0.8.4)
+支持 Zotero 7–10。关闭 Zotero，把 ZIP 解压到长期保留的目录，运行上表中的安装文件。重新打开 Zotero，在「工具 → 插件 → 齿轮 → 从文件安装」选择同目录的 XPI。[图文使用教程](docs/TUTORIAL.md) · [macOS 安装说明](docs/MACOS.md) · [发布说明和 SHA-256 校验值](https://github.com/XvHaoR/paper-translation-master/releases/tag/v0.8.5)
 
 ![左侧为示例 PDF，右侧逐段显示识别原文和中文译文](docs/images/bilingual-reader.png)
 
 ## 选择 PDF 处理方式
 
-**源码更新**。Windows 本地 OCR 已适配 PaddleOCR-VL 1.8，并支持可选的 WSL vLLM 加速。插件根据编号图注和 PDF 位置恢复被拆成多个块的组图，保留图注的 PDF 定位。已发布的 0.8.4 下载包仍使用发布时的运行代码。[1.8 安装和加速配置](docs/INSTALLATION.md#paddleocr-vl-18)
+PaddleOCR-VL 1.8 的识别结果可根据编号图注和 PDF 位置恢复被拆开的组图，保留图注的 PDF 定位。Windows 本地 OCR 也适配 1.8，可另行配置原生 GPU 或 WSL 加速。[1.8 本地部署](docs/INSTALLATION.md#paddleocr-vl-18)
 
 | 论文和设备 | 在设置中选择 | 准备工作 |
 | --- | --- | --- |
 | 能选中文字的 PDF | 直接解析 PDF | 完整包自带解析环境，离线可用 |
 | 扫描件，本机运行模型 | 本地 OCR | 连接已安装的 PaddleOCR 或 RapidOCR；也可配置兼容的本机服务 |
-| 扫描件，使用云端 | 飞桨云端 OCR 或 MinerU 官方云端 | 申请对应服务的令牌。识别时会上传选中的 PDF。[飞桨令牌](https://aistudio.baidu.com/account/accessToken) · [MinerU 令牌](https://mineru.net/apiManage/token) |
+| 扫描件，使用云端 | 飞桨云端 OCR 或 MinerU 官方云端 | 飞桨云端使用 PaddleOCR-VL 1.8。识别时会上传选中的 PDF。[飞桨令牌](https://aistudio.baidu.com/account/accessToken) · [MinerU 令牌](https://mineru.net/apiManage/token) |
 | 自己运行了 MinerU | MinerU 自部署 | 填写服务地址，有鉴权时填写该服务的密钥 |
 
 Windows 提供两种可选的本地引擎。PaddleOCR-VL GPU 安装器需要 NVIDIA 独显，至少 8 GB 显存，推荐 12 GB；RapidOCR 使用 CPU，建议至少 8 GB 内存和 5 GB 可用磁盘。Apple 芯片 Mac 可直接使用包内解析和离线检索，做本地 OCR 时需另接兼容的引擎或服务。[Windows GPU 安装器](https://github.com/XvHaoR/paper-translation-master/releases/download/local-ocr-v0.5.0-r1/paper-translation-master-setup-0.5.0-r1.exe) · [Windows CPU 安装器](https://github.com/XvHaoR/paper-translation-master/releases/download/local-ocr-v0.5.0-r1/paper-translation-master-rapidocr-setup-0.5.0-r1.exe) · [完整部署要求](docs/INSTALLATION.md)
 
-## 0.8.4 可以做什么
+## 0.8.5 可以做什么
 
 - **读与批注**。在同一标签页切换原 PDF、对照和解析视图。逐段双语或仅译文按论文保存。能定位的外文原文选区可写成 Zotero 原生 PDF 高亮和批注；译文选区的批注留在译文中。
 - **校正排版**。拖动识别块调整顺序，改正文、摘要、图注或表注的类型，删除多余子图。已有译文跟随顺序、删除和类别变化。改动文字后可以只补译受影响的段落。

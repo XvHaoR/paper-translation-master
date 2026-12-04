@@ -1,7 +1,8 @@
 # 更新记录
 
-## 未发布 · PaddleOCR-VL 1.8 与组图
+## 0.8.5 · 飞桨云端 OCR 1.8 与组图
 
+- 飞桨 AI Studio 云端 OCR 使用 PaddleOCR-VL 1.8，继续使用原有 Access Token 配置。[官方 API](https://ai.baidu.com/ai-doc/AISTUDIO/fml7mozw5)
 - 本地 OCR 适配 PaddleOCR-VL 1.8，支持原生 GPU 推理和可选的 WSL vLLM／FastDeploy。
 - 依据编号图注和版面位置，从 PDF 恢复拆开的组图。图注保持可搜索并保留各自的 PDF 定位，证据不足时保留独立图块。
 - OCR 和译文导出使用相同的组图逻辑，已保存或手动编辑的附件继续可读。[1.8 安装与加速](docs/INSTALLATION.md#paddleocr-vl-18)

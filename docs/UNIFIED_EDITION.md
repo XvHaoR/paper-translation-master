@@ -1,6 +1,6 @@
-# 论文翻译大师 0.8.4 · 安装与识别方案
+# 论文翻译大师 0.8.5 · 安装与识别方案
 
-Windows x64 和 Apple 芯片 macOS 使用相同的 Zotero 插件，完整包自带对应平台的 Python、PDF 解析和本地语义检索模型。[图文教程](https://github.com/XvHaoR/paper-translation-master/blob/v0.8.4/docs/TUTORIAL.md)
+Windows x64 和 Apple 芯片 macOS 使用相同的 Zotero 插件，完整包自带对应平台的 Python、PDF 解析和本地语义检索模型。[图文教程](https://github.com/XvHaoR/paper-translation-master/blob/v0.8.5/docs/TUTORIAL.md)
 
 ## 安装
 
@@ -14,7 +14,7 @@ Windows x64 和 Apple 芯片 macOS 使用相同的 Zotero 插件，完整包自�
 
 - **直接解析 PDF** 默认在本机提取文字层，处理多栏、跨页段落和审稿行号。扫描页保留原图并标记待核对。
 - **本地 OCR** 在「本地 OCR 引擎」选择已安装的 PaddleOCR-VL GPU 或 RapidOCR CPU，也支持指定自定义环境或兼容的本机服务。自动检测可复用已登记的 WSL FastDeploy 环境，由融合版运行目录启动兼容的文档服务。WSL 中的模型服务须可启动。完整包包含 PDF 版面分析运行环境，本地 OCR 模型通过相应引擎安装器部署。
-- **飞桨云端 OCR** 填写飞桨 AI Studio Access Token 后保存。选择此方案会上传 PDF，单篇上限 50 MB。云端自动处理需单独启用。
+- **飞桨云端 OCR** 使用 PaddleOCR-VL 1.8。填写或沿用飞桨 AI Studio Access Token 后保存。选择此方案会上传 PDF，单篇上限 50 MB。云端自动处理需单独启用。[官方 API](https://ai.baidu.com/ai-doc/AISTUDIO/fml7mozw5)
 
 - **MinerU 官方云端** 在 [MinerU API 管理页面](https://mineru.net/apiManage/token) 创建 Token。在插件设置展开「MinerU 识别设置」，填写「官方 API Token」并保存。可以把它设为默认识别方案，也可以只在批量识别时选择。每篇 PDF 最多 200 页、200 MB。[官方接口说明](https://mineru.net/apiManage/docs)
 - **MinerU 自部署** 在同一设置区填写自己的服务根地址，例如 `http://127.0.0.1:8000`。有鉴权时填写该服务的 API Key。支持 `mineru-kit api-server` 的 Tasks v1 接口，也支持通过 OpenAPI 声明 `/file_parse` 的旧版服务。使用本机地址时，PDF 在本机处理。[自部署接口说明](https://opendatalab.github.io/MinerU/usage/tasks/)

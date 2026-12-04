@@ -1,12 +1,12 @@
 # 在 Zotero 里识别、翻译和找回论文
 
-[下载 0.8.4](https://github.com/XvHaoR/paper-translation-master/releases/tag/v0.8.4) · [English quick start](languages/en.md) · [其他语言介绍](../README.md)
+[下载 0.8.5](https://github.com/XvHaoR/paper-translation-master/releases/tag/v0.8.5) · [English quick start](languages/en.md) · [其他语言介绍](../README.md)
 
 本教程使用独立的 Zotero 演示文库。示例文档《Folding a Paper Envelope》以及配对的中文译文专为教程编写。截图来自 Windows 版 Zotero 10，Apple 芯片 Mac 使用同一套插件控件。
 
 ## 1. 安装并选择识别方案
 
-1. 退出 Zotero，解压适合电脑的完整 ZIP。Windows x64 运行 `Install.cmd`。Apple 芯片 Mac 在 macOS 14 或更新版本运行 `Install.command`。[Windows 下载](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-windows-x64-0.8.4.zip) · [macOS 下载](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.4/paper-translation-master-macos-arm64-0.8.4.zip)
+1. 退出 Zotero，解压适合电脑的完整 ZIP。Windows x64 运行 `Install.cmd`。Apple 芯片 Mac 在 macOS 14 或更新版本运行 `Install.command`。[Windows 下载](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-windows-x64-0.8.5.zip) · [macOS 下载](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-macos-arm64-0.8.5.zip)
 2. 打开 Zotero，在「工具 → 插件」（部分版本为「附加组件」）的齿轮菜单中选「从文件安装」，选择刚解压的 XPI，再重启 Zotero。升级也需运行新版安装脚本。
 3. 打开「工具 → 论文翻译大师 → 设置」。PDF 中可以划选文字时，先用「直接解析 PDF」。扫描件可选已部署的本地 OCR、飞桨、MinerU 官方云端或自己的 MinerU 服务。选好默认方案和目标语言后点「保存设置」。
 

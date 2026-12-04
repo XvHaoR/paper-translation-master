@@ -2,7 +2,7 @@
   "name": "论文翻译大师",
   "slug": "paper-translation-master",
   "runtimeDirectory": "PaperTranslationMasterUnified",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "localOnly": false,
   "semanticSearch": true,
   "minimumExportSchema": 13,
@@ -11,9 +11,9 @@
   "prerelease": false,
   "cpuInstaller": false,
   "changes": [
-    "新增本机 Codex MCP，支持读取 Zotero 文献、识别原文和译文。OCR 校订和条目修改需在 Zotero 内确认。",
-    "界面新增英语、日语、西班牙语、法语和德语，保留简体和繁体中文。默认跟随 Zotero，也可在阅读外观中选择。",
-    "修复部分直连 HTTPS 翻译连接不稳定的问题。发送请求前可尝试同一域名的其他地址，继续校验 TLS 证书并保留已配置的代理路径。"
+    "Windows 和 Apple 芯片 macOS 的飞桨云端 OCR 升级到 PaddleOCR-VL 1.8。可沿用 AI Studio Access Token，使用云端时无需安装 OCR 模型。",
+    "PaddleOCR-VL 1.8 结果支持从 PDF 恢复被拆开的组图，图注各段保留原文定位。OCR 和译文导出使用同一套逻辑。",
+    "Windows 本地 OCR 适配 PaddleOCR-VL 1.8，支持原生 GPU 运行和可选的 WSL vLLM／FastDeploy 加速。本地引擎通过部署说明另行配置。"
   ],
   "unified": true,
   "cloudPreview": false

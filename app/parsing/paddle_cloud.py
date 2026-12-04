@@ -11,11 +11,11 @@ from urllib.parse import urlsplit
 from app.parsing.paddleocr_vl import OfficialPageResult
 
 JOBS = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"
-MODEL = "PaddleOCR-VL-1.6"
+MODEL = "PaddleOCR-VL-1.8"
 
 
 def cloud_enabled():
-    return os.getenv("PAPERBRIDGE_OFFICIAL_ACCELERATOR") == "aistudio-vl16"
+    return os.getenv("PAPERBRIDGE_OFFICIAL_ACCELERATOR") in {"aistudio-vl16", "aistudio-vl18"}
 
 
 def _data(response):
@@ -70,6 +70,7 @@ def _resource(client, url, limit):
 
 
 class PaddleCloudRecognizer:
+    pipeline_name = MODEL
     supports_document_progress = True
     supports_page_selection = True
 

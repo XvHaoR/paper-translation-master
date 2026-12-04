@@ -266,11 +266,11 @@ def run(args) -> int:
             if token_file:
                 env["PAPERBRIDGE_CLOUD_TOKEN_FILE"] = str(Path(token_file).resolve())
         elif args.backend == "cloud":
-            env["PAPERBRIDGE_OFFICIAL_ACCELERATOR"] = "aistudio-vl16"
+            env["PAPERBRIDGE_OFFICIAL_ACCELERATOR"] = "aistudio-vl18"
             token_file = getattr(args, "cloud_token_file", None)
             if token_file:
                 env["PAPERBRIDGE_CLOUD_TOKEN_FILE"] = str(Path(token_file).resolve())
-        elif env.get("PAPERBRIDGE_OFFICIAL_ACCELERATOR") == "aistudio-vl16":
+        elif env.get("PAPERBRIDGE_OFFICIAL_ACCELERATOR") in {"aistudio-vl16", "aistudio-vl18"}:
             env.pop("PAPERBRIDGE_OFFICIAL_ACCELERATOR", None)
         if requested_mode == "rapidocr":
             env["PAPERBRIDGE_OCR_MODE"] = "rapidocr"
