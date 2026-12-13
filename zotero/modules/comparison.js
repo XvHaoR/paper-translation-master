@@ -98,7 +98,7 @@
       let precision = "paragraph";
       if (data.highlight === "selection" && data.selectionText) {
         try {
-          const match = await PL.PDFSelection.resolve(context, data, regions);
+          const match = await PL.PDFSelection.resolveSelection(context, data, regions);
           if (match?.regions.length) { regions = match.regions; precision = "sentence"; }
         } catch (error) { Zotero.logError(error); }
       }

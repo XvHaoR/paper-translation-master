@@ -72,7 +72,7 @@ def eligible(relative: str, *, source: bool = False) -> bool:
     if relative.startswith("extension/"):
         return path.suffix in {".js", ".mjs", ".css", ".html", ".json", ".md", ".svg", ".png"}
     if relative.startswith("tests/"):
-        return path.suffix in {".py", ".js", ".cjs", ".json", ".md"} or relative in {
+        return path.suffix in {".py", ".js", ".mjs", ".cjs", ".json", ".md"} or relative in {
             "tests/fixtures/sample_native.pdf", "tests/fixtures/sample_scanned.pdf"}
     return False
 

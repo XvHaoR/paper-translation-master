@@ -57,7 +57,7 @@
     for (const source of sources) {
       const saved = await PL.Store.saved(source, kind, language);
       if (saved?.attachment.libraryID === source.libraryID &&
-          PL.AttachmentGroups.sourceKey(saved.attachment) === source.key) {
+          (await PL.Snapshots.read(saved.attachment, PL.Store.linkFor(saved.attachment)))?.sourceKey === source.key) {
         const path = await saved.attachment.getFilePathAsync();
         if (path) return {source, saved, directory: PathUtils.parent(path)};
       }

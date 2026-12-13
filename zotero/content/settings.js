@@ -48,7 +48,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     status(PL.t("已保存界面语言，重启 Zotero 后生效。"), "success");
   });
   const dirty = new Set();
-  const modelFields = ["llm_base_url", "llm_model", "llm_temperature", "llm_concurrency", "llm_api_key", "clearKey"];
+  const modelFields = ["llm_base_url", "llm_model", "llm_temperature", "llm_concurrency",
+    "llm_protocol", "llm_reasoning", "llm_prompt", "llm_api_key", "clearKey"];
   for (const id of modelFields) {
     for (const event of ["input","change"]) $(id).addEventListener(event, () => dirty.add(id));
   }
@@ -308,6 +309,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!dirty.has("llm_model")) $("llm_model").value = config.llm_model || "";
     if (!dirty.has("llm_temperature")) $("llm_temperature").value = config.llm_temperature ?? "";
     if (!dirty.has("llm_concurrency")) $("llm_concurrency").value = config.llm_concurrency || 3;
+    if (!dirty.has("llm_protocol")) $("llm_protocol").value = config.llm_protocol || "auto";
+    if (!dirty.has("llm_reasoning")) $("llm_reasoning").value = config.llm_reasoning || "auto";
+    if (!dirty.has("llm_prompt")) $("llm_prompt").value = config.llm_prompt || "";
     $("llm_api_key").placeholder = config.llm_api_key ? PL.t("已保存密钥；留空保持不变") : PL.t("无密钥本地模型可留空");
   };
   action("loadModel", async () => { await apply(); read(await PL.request("GET", "/api/settings")); status(PL.t("已读取翻译配置。"), "success"); });

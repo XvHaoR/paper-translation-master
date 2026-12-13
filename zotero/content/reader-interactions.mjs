@@ -95,6 +95,7 @@ export class ReaderInteractions {
     });
     if (!this.options.split || !original || localSource) return;
     const sentence = aligned?.text || "";
+    const anchor = sentence ? textAnchor(source, aligned.start, aligned.end) : null;
     const signature = `${block.dataset.blockId}:${original}:${offsets.join(":")}:${sentence || "paragraph"}`;
     if (signature === this.lastSelection) return;
     this.lastSelection = signature;
@@ -102,7 +103,7 @@ export class ReaderInteractions {
     block.classList.add("selected"); this.doc.body.classList.add("has-selection");
     try {
       const result = await this.actor.sendQuery("action", {...this.actor.source(block), type: "selection-locate",
-        selectionText: sentence || "", highlight: "selection"});
+        selectionText: sentence, before: anchor?.before, after: anchor?.after, highlight: "selection"});
       if (this.destroyed || sequence !== this.sequence) return;
       this.doc.body.dataset.selectionMatch = result?.precision || "paragraph";
     } catch (_) { /* Normal text selection and copying must always remain available. */ }

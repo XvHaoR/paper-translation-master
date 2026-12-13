@@ -26,41 +26,56 @@
       await this.reconcile();
       await this.flush();
     },
-    async reconcile() {
-      // Native attachments survive profile-cache removal and sync to other machines.
-      const search = new Zotero.Search();
-      search.addCondition("joinMode", "any");
-      search.addCondition("tag", "is", "paperloom:ocr");
-      search.addCondition("tag", "is", "paperloom:reader");
-      const items = await Zotero.Items.getAsync(await search.search());
-      for (const attachment of items) {
-        if (!attachment.isAttachment() || attachment.deleted) continue;
-        const tags = PL.tags(attachment);
-        const value = prefix => tags.find(tag => tag.startsWith(prefix))?.slice(prefix.length);
-        const sourceKey = PL.AttachmentGroups.sourceKey(attachment);
-        if (!sourceKey) continue;
-        const source = await Zotero.Items.getByLibraryAndKeyAsync(attachment.libraryID, sourceKey);
-        if (!PL.AttachmentGroups.isPDF(source)) continue;
-        const kind = tags.includes("paperloom:ocr") ? "ocr" : "translate";
-        const language = value("paperloom:lang:") || "zh";
-        let documentID = value("paperloom:document:");
-        let metadata = {};
-        const path = await attachment.getFilePathAsync();
-        if (path) {
-          try { metadata = await IOUtils.readJSON(PathUtils.join(PathUtils.parent(path), "manifest.json")); documentID ||= metadata.document_id; }
-          catch (_) { /* Legacy/synced attachments may have no metadata locally. */ }
+    *links() {
+      for (const record of Object.values(this.records)) {
+        for (const [language, role, status] of [["", "ocr", record.ocr],
+          ...Object.entries(record.translations || {}).map(([lang, value]) => [lang, "reader", value])]) {
+          if (status?.attachmentID) yield {...status, libraryID:record.libraryID, sourceKey:record.sourceKey, role, language};
         }
+      }
+    },
+    linkFor(item) {
+      if (!item?.isAttachment()) return null;
+      for (const link of this.links()) {
+        if (link.libraryID === item.libraryID && (link.attachmentKey ? link.attachmentKey === item.key :
+          link.attachmentID === item.id)) return link;
+      }
+      return null;
+    },
+    async reconcile(ids) {
+      const links = new Map([...this.links()].map(link =>
+        [`${link.libraryID}/${link.attachmentKey || link.attachmentID}`, link]));
+      const fingerprints = new Map();
+      const items = ids ? await Zotero.Items.getAsync(ids) : await PL.Snapshots.candidates();
+      for (const attachment of items) {
+        if (!attachment?.isAttachment() || attachment.deleted) continue;
+        const known = links.get(`${attachment.libraryID}/${attachment.key}`) ||
+          links.get(`${attachment.libraryID}/${attachment.id}`);
+        const info = await PL.Snapshots.read(attachment, known, fingerprints);
+        if (!info || info.role === "markdown") continue;
+        const source = await Zotero.Items.getByLibraryAndKeyAsync(attachment.libraryID, info.sourceKey);
+        if (!PL.AttachmentGroups.isPDF(source)) continue;
+        const {language, path, hash, documentID, exportID, manifest:metadata} = info;
+        const kind = info.role === "ocr" ? "ocr" : "translate";
         const record = this.ensure(source);
         const previous = kind === "ocr" ? record.ocr : record.translations[language];
-        if (!previous?.attachmentID || attachment.id >= previous.attachmentID) {
+        const previousItem = previous?.attachmentID && await Zotero.Items.getAsync(previous.attachmentID);
+        if (!previousItem || previousItem.deleted || previousItem.libraryID !== record.libraryID ||
+            (previous.attachmentKey && previousItem.key !== previous.attachmentKey) || attachment.id >= previous.attachmentID) {
           const status = { state: path ? "ready" : "missing", attachmentID: attachment.id, attachmentKey: attachment.key,
-            recognitionMode:metadata.recognition_mode || (metadata.native_parser_version ? "layout" : null),
-            localEngine:metadata.local_engine || null, needsReview:!!metadata.needs_review,
-            sourceRevision:kind === "ocr" ? metadata.source_revision || null : null,
-            hash: value("paperloom:hash:"), documentID, exportID: value("paperloom:export:"),
-            editRevision: kind === "ocr" && metadata.edited ? metadata.source_revision : null,
-            ocrRevision: metadata.ocr_revision || null,
+            language,
+            recognitionMode:metadata.recognition_mode || (metadata.native_parser_version ? "layout" : known?.recognitionMode || null),
+            localEngine:metadata.local_engine || known?.localEngine || null, needsReview:!!(metadata.needs_review ?? known?.needsReview),
+            sourceRevision:kind === "ocr" ? metadata.source_revision || known?.sourceRevision || null : null,
+            hash, documentID, exportID,
+            editRevision: kind === "ocr" ? (metadata.edited == null ? known?.editRevision || null :
+              metadata.edited ? metadata.source_revision : null) : null,
+            ocrRevision: metadata.ocr_revision || known?.ocrRevision || null,
             message: path ? "" : "请先下载已同步的附件" };
+          if (previous && ["queued", "processing"].includes(previous.state)) {
+            status.state = previous.state;
+            status.message = previous.message;
+          }
           if (kind === "ocr") record.ocr = status;
           else record.translations[language] = status;
         }
@@ -69,7 +84,8 @@
         for (const status of [record.ocr, ...Object.values(record.translations || {})]) {
           if (!status?.attachmentID) continue;
           const item = await Zotero.Items.getAsync(status.attachmentID);
-          if (!item || item.deleted) {
+          if (!item || item.deleted || item.libraryID !== record.libraryID ||
+              (status.attachmentKey && item.key !== status.attachmentKey)) {
             delete status.attachmentID;
             delete status.attachmentKey;
             status.state = "pending";
@@ -132,19 +148,15 @@
       if (!status?.attachmentID || (hash && status.hash !== hash)) return null;
       const attachment = await Zotero.Items.getAsync(status.attachmentID);
       if (!attachment || attachment.deleted || !await attachment.getFilePathAsync()) return null;
-      return { ...status, attachment };
+      if (attachment.libraryID !== source.libraryID || (status.attachmentKey && attachment.key !== status.attachmentKey)) return null;
+      return { ...status, attachment, language };
     },
     async savedAttachment(attachment, kind) {
-      const tags = PL.tags(attachment);
-      if (!tags.includes(kind === "ocr" ? "paperloom:ocr" : "paperloom:reader")) return null;
-      const filename = await attachment.getFilePathAsync();
-      if (!filename) return null;
-      const manifest = await IOUtils.readJSON(PathUtils.join(PathUtils.parent(filename), "manifest.json")).catch(() => ({}));
-      const value = prefix => tags.find(tag => tag.startsWith(prefix))?.slice(prefix.length);
+      const info = await PL.Snapshots.read(attachment, this.linkFor(attachment));
+      if (!info?.path || info.role !== (kind === "ocr" ? "ocr" : "reader")) return null;
+      const {manifest, hash, documentID, exportID, language} = info;
       return {
-        attachment, attachmentID:attachment.id, hash:value("paperloom:hash:"),
-        documentID:manifest.document_id || value("paperloom:document:"),
-        exportID:manifest.id || value("paperloom:export:"),
+        attachment, attachmentID:attachment.id, hash, documentID, exportID, language,
         recognitionMode:manifest.recognition_mode || (manifest.native_parser_version ? "layout" : null),
         sourceRevision:manifest.source_revision || null, needsReview:!!manifest.needs_review,
         ocrRevision:manifest.ocr_revision || null,

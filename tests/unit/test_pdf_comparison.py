@@ -76,6 +76,50 @@ assert.equal(state.pdfHighlight,null);assert.equal(state.pdfDoc,doc);
 """)
 
 
+def test_ocr_annotation_falls_back_to_pdfjs_and_keeps_a_partial_text_item():
+    run_js(r"""
+const {pdf,viewport} = fixture();
+pdf.getPage = async () => ({});
+pdf.getPageData = async () => { throw new Error('Native text layer unavailable'); };
+PaperLoom.SourceRegions.viewport = () => viewport;
+const text = 'firstfixedphraseinparagraphthenunselectedtext'.toLowerCase();
+PaperLoom.SourceRegions.textPage = async () => ({text, items:[
+  {page:1,start:0,end:text.length,bbox:[.1,.2,.9,.3]},
+]});
+const match = await PaperLoom.PDFSelection.annotationMatch({pdf}, {quote:'first fixed phrase'}, [
+  {page:1,bbox:[.09,.19,.44,.31]},
+], 1);
+assert.ok(match);
+assert.equal(match.offset,0);
+const [rect] = match.rects.get(1);
+assert.equal(rect[0],100);
+assert.ok(rect[2] < 440);
+assert.equal(errors.length,1);
+""")
+
+
+def test_selection_with_only_page_number_requires_unique_text():
+    run_js(r"""
+const {pdf} = fixture();
+const quote = 'a long unique phrase';
+const text = quote.replaceAll(' ', '');
+PaperLoom.SourceRegions.textPage = async () => ({text,items:[
+  {page:2,start:0,end:text.length,bbox:[.2,.3,.5,.4]},
+]});
+const match = await PaperLoom.PDFSelection.resolve({pdf}, {page:2,selectionText:quote}, [], {strict:true});
+assert.equal(match.regions[0].page,2);
+const recovered = await PaperLoom.PDFSelection.resolveSelection({pdf}, {page:2,selectionText:quote}, [
+  {page:2,bbox:[.65,.6,.8,.8]},
+]);
+assert.deepEqual(recovered.regions,match.regions);
+PaperLoom.SourceRegions.textPage = async () => ({text:text+text,items:[
+  {page:2,start:0,end:text.length,bbox:[.2,.3,.5,.4]},
+  {page:2,start:text.length,end:text.length*2,bbox:[.2,.5,.5,.6]},
+]});
+assert.equal(await PaperLoom.PDFSelection.resolve({pdf}, {page:2,selectionText:quote}, [], {strict:true}),null);
+""")
+
+
 def test_reverse_click_uses_rotation_but_ignores_drag_and_stale_highlight():
     run_js(r"""
 const {state,pages,pdf,doc,viewport}=fixture();

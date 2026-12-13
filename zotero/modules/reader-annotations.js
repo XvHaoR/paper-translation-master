@@ -55,8 +55,7 @@
       }));
     },
     language(state) {
-      const item = state.saved?.attachment;
-      return (item && PL.tags(item).find(tag => tag.startsWith("paperloom:lang:"))?.slice(15)) || PL.language();
+      return state.saved?.language || PL.language();
     },
     async refresh(state) {
       if (!PL.alive || !state.saved || !PL.ReaderSession.matches(state)) return;
@@ -101,20 +100,8 @@
       if (data.remove) throw new Error("请在 Zotero 原生批注列表中管理 PDF 批注");
       const context = await PL.PDFContext.ready(state);
       const known = await PL.PDFRegions.resolve(state, original, context.pdf.numPages);
-      let positionRects, offset;
-      if (typeof context.pdf.getPageData === "function") {
-        const native = await PL.PDFSelection.nativeMatch(context, source, known);
-        positionRects = native?.rects; offset = native?.offset;
-      } else {
-        const match = await PL.PDFSelection.resolve(context,
-          {selectionText: source.quote, before: source.before, after: source.after}, known, {strict: true});
-        if (match) {
-          positionRects = new Map(); offset = match.offset;
-          for (const page of new Set(match.regions.map(region => region.page))) {
-            positionRects.set(page, await PL.PDFRegions.rects(context, page, match.regions));
-          }
-        }
-      }
+      const match = await PL.PDFSelection.annotationMatch(context, source, known, Number(original.page));
+      const positionRects = match?.rects, offset = match?.offset;
       if (!positionRects?.size) throw new Error("无法在 PDF 文字层准确定位这段文字，批注未保存");
       const pages = [...positionRects.keys()];
       if (pages.length > 2 || pages.length === 2 && pages[1] !== pages[0] + 1) {

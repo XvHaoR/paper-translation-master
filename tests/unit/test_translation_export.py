@@ -165,6 +165,32 @@ def test_failed_translation_does_not_publish(document, tmp_path, monkeypatch):
     assert not list(document.glob("translations/*/bundle.zip"))
 
 
+def test_export_repairs_a_single_gap_before_publishing(document, tmp_path, monkeypatch):
+    requests = []
+    def provider(request, *, timeout):
+        messages = json.loads(request.data)["messages"]
+        requests.append(messages)
+        if len(requests) == 1:
+            text = fake_http(None, None, None, messages).replace("[[EQ0]]", "")
+        elif len(requests) == 2:
+            return io.BytesIO(b'{"choices":[{"message":{"content":""}}]}')
+        else:
+            text = "恢复的译文 [[EQ0]]"
+        return io.BytesIO(json.dumps({"choices":[{"message":{"content":text}}]}).encode())
+    monkeypatch.setattr(translator, "_open_chat_request", provider)
+    from types import SimpleNamespace
+    monkeypatch.setattr(translator, "time", SimpleNamespace(sleep=lambda _: None))
+    with TestClient(create_app(Settings(workspace=tmp_path))) as client:
+        client.put("/api/settings", json=CONFIG)
+        url = "/api/documents/paper/translations"
+        result = client.post(url,json={}).json()
+        assert result["complete"] and result["translated_blocks"] == 4
+        assert "恢复的译文 $x^2$" in (document / "translations" / result["id"] / "translation.md").read_text("utf-8")
+        assert client.post(url,json={}).json()["cached"]
+        assert len(requests) == 3
+        assert all(msg[-1]["content"] == "A [[EQ0]] sentence." for msg in requests[1:])
+
+
 def test_bundle_metadata_excludes_endpoint_credentials(document, tmp_path, monkeypatch):
     patch_translator(monkeypatch)
     config = {**CONFIG, "llm_base_url": "http://localhost:9999/v1?key=url-secret", "llm_api_key": "api-secret"}
@@ -257,6 +283,43 @@ def test_temperature_reaches_connection_test_and_new_translation(document, tmp_p
     assert second["complete"] and first["id"] != second["id"]
     assert requests[before:] and all(request["temperature"] == 0.7 for request in requests[before:])
     assert client.get(f"/api/documents/paper/translations/{first['id']}/bundle.zip").status_code == 200
+
+
+def test_responses_prompt_reaches_test_title_and_body_and_separates_caches(document, tmp_path, monkeypatch):
+    calls = []
+
+    def provider(request, *, timeout):
+        assert request.full_url == CONFIG["llm_base_url"] + "/responses"
+        payload = json.loads(request.data)
+        calls.append(payload)
+        assert payload["reasoning"] == {"effort": "low"}
+        assert payload["store"] is False
+        text = payload["input"][-1]["content"][0]["text"]
+        result = "论文标题译文" if "academic paper title" in payload["instructions"] else (
+            fake_http(None, None, None, [{"content": text}]))
+        output = [
+            {"type": "reasoning", "summary": [{"text": "Internal"}]},
+            {"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "Progress"}]},
+            {"type": "message", "content": [{"type": "output_text", "text": result}]},
+        ]
+        return io.BytesIO(json.dumps({"status": "completed", "output": output}).encode())
+
+    monkeypatch.setattr(translator, "_open_chat_request", provider)
+    client = TestClient(create_app(Settings(workspace=tmp_path)))
+    configured = {**CONFIG, "llm_protocol": "responses", "llm_reasoning": "low", "llm_prompt": "Use ecology terminology."}
+    assert client.put("/api/settings", json=configured).json()["llm_prompt"] == configured["llm_prompt"]
+    assert client.post("/api/settings/test", json={}).json()["ok"]
+    title = client.post("/api/zotero/translate-title", json={"title": "Example", "lang_to": "zh"})
+    assert title.json() == {"title": "论文标题译文"}
+    first = client.post("/api/documents/paper/translations", json={}).json()
+    assert first["complete"] and first["prompt_sha256"]
+    assert all(configured["llm_prompt"] in call["instructions"] for call in calls)
+    before_change = len(calls)
+    assert client.put("/api/settings", json={"llm_prompt": "Use chemistry terminology."}).status_code == 200
+    second = client.post("/api/documents/paper/translations", json={}).json()
+    assert len(calls) > before_change and second["id"] != first["id"]
+    assert all("Use chemistry terminology." in call["instructions"] for call in calls[before_change:])
+    assert "llm_prompt" not in second and configured["llm_prompt"] not in json.dumps(first)
 
 
 def test_concurrent_requests_publish_once(document, tmp_path, monkeypatch):

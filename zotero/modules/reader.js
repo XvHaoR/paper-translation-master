@@ -125,6 +125,7 @@
       this.layout(state);
       if (mode !== "split") { this.clearHighlight(state); PL.ScrollSync.unbind(state); }
       if (mode === "original") {
+        state.find?.close(false);
         state.loadRequest = Symbol("original");
         return this.applyOptions(state);
       }
@@ -263,6 +264,7 @@
         const result = await this.readerActor(global).sendQuery("reader-view", this.viewOptions(state));
         if (state.frame !== frame) return;
         state.exportSchema = result?.schema;
+        state.find?.refresh();
         this.refresh();
       }
       catch (error) { Zotero.logError(error); }
@@ -301,12 +303,12 @@
     locate(state, data, navigate = true) { return PL.Comparison.locate(state, data, navigate); },
     async process(reader, kind, mode) {
       const source = Zotero.Items.get(reader.itemID);
-      const force = kind === "force-ocr";
-      if (force) kind = "ocr";
+      const force = kind === "force-ocr" || kind === "force-translate";
+      if (force) kind = kind.slice("force-".length);
       const state = this.states.get(reader), request = Symbol("reader-task");
       const selection = state?.loadRequest;
       if (state) state.taskView = request;
-      if (kind === "translate") PL.Tasks.enqueue(source, "title", reader._window).catch(error => PL.alert(reader._window, error));
+      if (kind === "translate" && !force) PL.Tasks.enqueue(source, "title", reader._window).catch(error => PL.alert(reader._window, error));
       const saved = await PL.Tasks.enqueue(source, kind, reader._window, { force, mode });
       if (!PL.alive || !state || this.states.get(reader) !== state || state.taskView !== request || state.loadRequest !== selection) return;
       await this.showSaved(reader, saved, kind);
@@ -335,6 +337,7 @@
       const state = this.states.get(reader);
       if (!state) return;
       state.loadRequest = Symbol("closed");
+      state.find?.destroy();
       this.unbindFrame(state); this.clearHighlight(state);
       PL.Comparison.unbind(state);
       state.doc.defaultView.removeEventListener("unload", state.unload);

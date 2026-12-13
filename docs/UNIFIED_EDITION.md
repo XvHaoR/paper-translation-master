@@ -1,6 +1,6 @@
-# 论文翻译大师 0.8.5 · 安装与识别方案
+# 论文翻译大师 0.8.6 · 安装与识别方案
 
-Windows x64 和 Apple 芯片 macOS 使用相同的 Zotero 插件，完整包自带对应平台的 Python、PDF 解析和本地语义检索模型。[图文教程](https://github.com/XvHaoR/paper-translation-master/blob/v0.8.5/docs/TUTORIAL.md)
+Windows x64 和 Apple 芯片 macOS 使用相同的 Zotero 插件，完整包自带对应平台的 Python、PDF 解析和本地语义检索模型。[图文教程](https://github.com/XvHaoR/paper-translation-master/blob/v0.8.6/docs/TUTORIAL.md)
 
 ## 安装
 
@@ -35,6 +35,16 @@ MinerU 返回的标题、正文、图表、公式和页内坐标进入同一套�
 
 ## 阅读和翻译
 
+在解析原文或译文中按 **Ctrl+F**（Mac 用 **⌘F**），或点工具栏的「查找」。输入关键词后，按 Enter 跳到下一处，Shift+Enter 返回上一处，Esc 关闭。逐段双语会同时查找原文和译文，仅译文模式只查找显示的内容。焦点在 PDF 上时仍使用 Zotero 自带查找。适用于已保存的结果，无需重新识别。
+
+工具栏可直接切换「解析原文」「逐段双语」「仅译文」。切换视图会读取已保存的附件。独立公式的「复制 LaTeX」固定在右侧，只有超宽公式需要横向滚动。
+
+全文翻译遇到暂时性连接错误、空回复或公式标记不完整时，会保留成功段落，最多追加两轮补译。补译可能消耗接口额度。如果仍有失败，修复接口或网络问题后可再次点击「翻译」续译。无需删除旧附件。
+
 对照模式支持 PDF 与识别结果或译文之间双向滚动和高亮。支持双语和仅译文、章节与脚注排版、字体与字号、编辑原文以及 HTML／Markdown／Excel 导出。OCR 识别得到的 LaTeX 可复制，直接解析保留原 PDF 公式图片。
 
-在「翻译服务」填写 OpenAI 兼容服务地址、模型及 API Key。Temperature 留空使用模型默认值。本版使用独立的运行配置，首次切换请填写翻译服务。已保存译文可离线阅读。
+在「翻译服务」填写服务商提供的接口地址、模型 ID 和 API Key。支持 OpenAI Chat Completions 和 OpenAI Responses API。只提供 Responses 的服务请在「接口协议」选择「OpenAI Responses API」。填入以 `/responses` 结尾的完整地址时，「自动（按地址识别）」也会选用 Responses。
+
+对于默认深度思考的模型，可在高级选项尝试关闭思考或选择低思考。具体档位取决于服务商和模型。Temperature 可以留空；服务拒绝可选参数时，插件会尝试使用模型默认设置。
+
+在「自定义翻译提示词」输入研究领域、固定译法和文风，例如「将 confidence interval 统一译为置信区间，保留统计符号」。保存后用于新的正文、段落、标题和检索片段翻译。已保存的译文可离线阅读。

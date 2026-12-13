@@ -2,6 +2,10 @@ import { actionPayload, frameConfig } from "./reader-protocol.mjs";
 
 export class PaperLoomReaderParent extends JSWindowActorParent {
   receiveMessage(message) {
+    if (message.name === "reader-find-key") {
+      this.browsingContext.embedderElement?._paperloomFind?.(message.data);
+      return;
+    }
     if (message.name === "ready") {
       Services.obs.notifyObservers(null, "paperloom-reader-ready", String(this.browsingContext.id));
       const frame = this.browsingContext.embedderElement;

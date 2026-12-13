@@ -117,11 +117,12 @@
     async save(source, kind, hash, artifact, directory, language) {
       const mode = artifact.recognition_mode;
       const label = PL.config?.unified && mode ? PL.Recognition.label(mode) : "OCR";
-      if (PL.config?.unified && mode) {
-        const file = PathUtils.join(directory, "manifest.json");
-        const manifest = await IOUtils.readJSON(file);
-        await IOUtils.writeJSON(file, {...manifest, recognition_mode:mode, local_engine:artifact.local_engine || null});
-      }
+      const file = PathUtils.join(directory, "manifest.json");
+      const manifest = await IOUtils.readJSON(file);
+      const association = {schema:1, pdf_key:source.key, pdf_md5:hash, role:kind === "ocr" ? "ocr" : "reader"};
+      if (kind === "translate") association.language = language;
+      const metadata = {...manifest, recognition_mode:mode || manifest.recognition_mode, local_engine:artifact.local_engine || null};
+      await IOUtils.writeJSON(file, {...metadata, zotero_attachment:association});
       const { parent } = await PL.AttachmentGroups.ensure(source);
       const parentItemID = parent.id;
       const title = `论文翻译大师 ${kind === "ocr" ? label : `译文 [${language}]${mode ? " · " + label : ""}`} — ${parent.getField("title") || source.key}`;
@@ -138,18 +139,20 @@
             title: `${title} (Markdown)`, contentType: "text/markdown",
           });
           created.push(md);
-          await Zotero.File.copyDirectory(PathUtils.join(directory, "assets"), PathUtils.join(Zotero.Attachments.getStorageDirectory(md).path, "assets"));
+          const storage = Zotero.Attachments.getStorageDirectory(md).path;
+          await Zotero.File.copyDirectory(PathUtils.join(directory, "assets"), PathUtils.join(storage, "assets"));
+          await IOUtils.writeJSON(PathUtils.join(storage, "manifest.json"),
+            {...metadata, zotero_attachment:{...association, role:"markdown"}});
         }
-        for (const item of created) {
-          for (const tag of [`paperloom:pdf:${source.key}`, `paperloom:hash:${hash}`, `paperloom:export:${artifact.id}`,
-            `paperloom:document:${artifact.document_id}`]) item.addTag(tag);
-          if (kind === "translate") item.addTag(`paperloom:lang:${language}`);
-          item.addTag(item !== reader ? "paperloom:markdown" : kind === "ocr" ? "paperloom:ocr" : "paperloom:reader");
-          await item.saveTx();
-        }
+        await Zotero.DB.executeTransaction(async () => {
+          for (const item of created) {
+            item.addRelatedItem(source);
+            await item.save();
+          }
+        });
         const status = { state: "ready", message: artifact.needs_review ? "部分内容待核对，请查看识别结果" : "",
           needsReview:!!artifact.needs_review, attachmentID: reader.id, attachmentKey: reader.key,
-          hash, documentID: artifact.document_id, exportID: artifact.id,
+          hash, documentID: artifact.document_id, exportID: artifact.id, language,
           recognitionMode:mode || null, localEngine:artifact.local_engine || null,
           sourceRevision:kind === "ocr" ? artifact.source_revision || null : null,
           editRevision: kind === "ocr" && artifact.edited ? artifact.source_revision : null,

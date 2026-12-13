@@ -43,11 +43,18 @@ body.paperloom-swapped .paperloom-ocr-placeholder { order: 0; }
 .paperloom-ocr-pane[hidden], .paperloom-ocr-placeholder[hidden], .paperloom-divider[hidden],
 .paperloom-ocr-pane [hidden], #paperloom-service-toolbar [hidden] { display: none !important; }
 .paperloom-toolbar-shell { flex: none; position: relative; z-index: 4; background: var(--pl-surface); }
-.paperloom-pane-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 5px 7px; border-bottom: 1px solid var(--pl-line); }
+.paperloom-pane-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 5px 7px; border-bottom: 1px solid var(--pl-line); }
 .paperloom-reader-actions, .paperloom-toolbar-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; max-width: 100%; }
 .paperloom-toolbar-tools { margin-inline-start: auto; }
+.paperloom-find-bar { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:4px; padding:5px 8px; background:var(--pl-soft); border-bottom:1px solid var(--pl-line); }
+.paperloom-find-bar input { flex:1 1 100px; min-width:60px; max-width:330px; border:1px solid var(--pl-line); border-radius:5px; background:var(--pl-surface); color:var(--pl-text); font:inherit; padding:4px 7px; }
+.paperloom-find-bar span { color:var(--pl-muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.paperloom-find-bar button { padding:2px 6px; font-size:15px; }
 .paperloom-pane-toolbar button { font-size: 12px; min-height: 26px; }
-.paperloom-ocr-pane button[aria-pressed=true], .paperloom-ocr-pane button[aria-expanded=true] { color: var(--pl-accent); background: var(--pl-tint); font-weight: 600; }
+.paperloom-pane-toolbar select { font:inherit; font-size:12px; padding:3px 4px; min-height:26px; max-width:100%; color:var(--pl-text); background:var(--pl-soft); border:1px solid var(--pl-line); border-radius:5px; }
+.paperloom-views { border-radius:6px; background:var(--pl-soft); }
+.paperloom-pane-toolbar .paperloom-views button[aria-pressed=true] { background:var(--pl-accent); color:var(--pl-selected); }
+.paperloom-ocr-pane button[aria-pressed=true], .paperloom-ocr-pane button[aria-expanded=true] { color: var(--pl-accent); background: var(--pl-tint); }
 .paperloom-pane-toolbar [data-action=translate]:not(:disabled), .paperloom-pane-toolbar [data-action=ocr]:not(:disabled) { color: var(--pl-accent); border-color: var(--pl-line); }
 .paperloom-ocr-pane button[aria-expanded]::after { content: "▾"; font-size: .8em; margin-inline-start: 4px; }
 .paperloom-toolbar-popover {

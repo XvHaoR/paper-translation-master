@@ -206,11 +206,11 @@ def create_translation(doc_dir: Path, config: dict, cache: translator.TranslateC
     }
     if not data.get("editor_prepared") and uses_caption_recovery(data):
         identity["figure_recovery"] = FIGURE_RECOVERY_VERSION
-    temperature = translator.parse_temperature(config.get("llm_temperature"))
-    if temperature is not None:
-        identity["temperature"] = temperature
+    identity.update(translator.translation_profile(config))
     if source_dir:
         identity["ocr_revision"] = hashlib.sha256(source).hexdigest()
+    if not cache_only:
+        identity["paper_translation"] = translator.PAPER_TRANSLATION_REVISION
     if force:
         import secrets
         if revision is not None and (not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{24,64}", revision)):
@@ -243,7 +243,8 @@ def create_translation(doc_dir: Path, config: dict, cache: translator.TranslateC
         elif cache_only:
             def offline_only(*_args, **_kwargs):
                 raise ValueError("旧译文缓存不完整，无法只升级显示；原译文已保留")
-            result = translator.translate_batch(input_dir, wanted, config, cache, http_post=offline_only)["results"]
+            result = translator.translate_batch(input_dir, wanted, config, cache, http_post=offline_only,
+                                                reuse_legacy_cache=True)["results"]
         else:
             result = translator.translate_batch(input_dir, wanted, config, cache)["results"]
         errors = {bid: result.get(bid, {}).get("error", "缺少译文") for bid in wanted

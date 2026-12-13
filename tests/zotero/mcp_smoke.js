@@ -8,6 +8,7 @@ async function runMCPSmoke() {
   const PL = PaperLoom;
   try {
     await Zotero.uiReadyPromise;
+    await Zotero.Libraries.userLibrary.waitForDataLoad("item");
     const win = Zotero.getMainWindow();
     if (PL.MCP.server) throw new Error("MCP must start disabled");
     const paper = new Zotero.Item("journalArticle");

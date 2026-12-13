@@ -1,4 +1,9 @@
 /* Local HTML experiment. Scoped so rendering never controls source mapping. */
+::highlight(paperloom-find-all) { background-color:#ffeb83; color:#181e23; }
+::highlight(paperloom-find-current) { background-color:#ff9841; color:#1b130b; }
+body.pl-focus.has-selection.pl-finding .pl-block:not(.selected) { opacity:1; }
+.pl-find-overlay { position:fixed; inset:0; z-index:20; overflow:hidden; pointer-events:none; }
+.pl-find-overlay > i { position:absolute; background:#ff9e3380; outline:1px solid #ef8e24; }
 body.pl-paper-reader {
   --paper-ink: #242b35; --paper-muted: #67717d; --paper-line: #dce1e6;
   --paper-panel: #f5f7fa; --paper-page: #fff; --paper-accent: #516c78;
@@ -73,8 +78,7 @@ body.pl-editing main[hidden], .pl-edit-stage[hidden] { display: none !important;
 .paper-note .pl-role { display:block; position:static; background:transparent; padding:0; margin:0 0 3px; color:var(--paper-accent); font:600 10px/1.5 system-ui,sans-serif; }
 .paper-reference { font-size:.82em; line-height:1.5; color:var(--paper-muted); padding-left:14px!important; text-indent:-9px; }
 .pl-paper-reader [data-paper-role="equation_block"] { margin:10px 0; padding:3px 8px; overflow:visible; }
-.pl-paper-reader .math-display { overflow-x:auto; padding:2px 0 6px; }
-.pl-paper-reader mjx-container[display="true"] { margin:.4em 0!important; }
+.pl-paper-reader .math-display { padding:2px 0 6px; }
 .pl-paper-reader .pl-block-tools { font:10px/1.4 system-ui,sans-serif; top:-13px; }
 .paper-image-dialog { width:94vw; max-width:none; max-height:94vh; padding:0; border:1px solid #8797a6; border-radius:7px; background:var(--paper-page,Canvas); color:var(--paper-ink,CanvasText); }
 .paper-image-dialog::backdrop { background:#1a2434aa; }

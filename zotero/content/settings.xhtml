@@ -17,11 +17,27 @@
         <h:div class="form-section">
           <h:h2>模型连接</h:h2>
           <h:label class="field">接口地址<h:input id="llm_base_url" placeholder="https://api.openai.com/v1" spellcheck="false"/></h:label>
+          <h:label class="field">接口协议<h:select id="llm_protocol">
+            <h:option value="auto">自动（按地址识别）</h:option>
+            <h:option value="chat">OpenAI Chat Completions</h:option>
+            <h:option value="responses">OpenAI Responses API</h:option>
+          </h:select></h:label>
           <h:label class="field">模型名称<h:input id="llm_model" placeholder="输入服务商提供的模型 ID" spellcheck="false"/></h:label>
           <h:label class="field">API 密钥<h:input id="llm_api_key" type="password" autocomplete="off" placeholder="留空保留已保存的密钥"/></h:label>
           <h:div class="row"><h:button id="testModel">测试连接</h:button><h:button id="loadModel">重新读取配置</h:button></h:div>
         </h:div>
+        <h:div class="form-section">
+          <h:label class="field">自定义翻译提示词<h:textarea id="llm_prompt" rows="4" maxlength="8000"/></h:label>
+          <h:p class="hint">填写研究领域、术语译法或文风要求，留空使用默认提示词。</h:p>
+        </h:div>
         <h:details class="form-section"><h:summary>高级选项</h:summary><h:div class="details-body">
+          <h:label class="field">思考模式<h:select id="llm_reasoning">
+            <h:option value="auto">模型默认</h:option>
+            <h:option value="none">尝试关闭</h:option>
+            <h:option value="low">低</h:option>
+            <h:option value="medium">中</h:option>
+            <h:option value="high">高</h:option>
+          </h:select></h:label>
           <h:label class="field">翻译并发数<h:input id="llm_concurrency" type="number" min="1" max="16" step="1" value="3"/></h:label>
           <h:label class="field">采样温度<h:input id="llm_temperature" inputmode="decimal" placeholder="留空使用模型默认值"/></h:label>
           <h:label class="checkline"><h:input id="clearKey" type="checkbox"/>保存时清除翻译密钥</h:label>

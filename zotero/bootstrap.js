@@ -56,9 +56,9 @@ async function startup({ id, rootURI } = {}) {
   PaperLoom.name = PaperLoom.t("论文翻译大师");
   Services.scriptloader.loadSubScript(rootURI + "content/table-excel.js", globalThis, "UTF-8");
   PaperLoom.Excel = globalThis.PaperLoomExcel;
-  for (const name of ["recognition", "runtime", "store", "attachment-groups", "service", "local-ocr-control", "artifacts", "editing", "appearance", "title-translations", "tasks", "batch-picker", "semantic-search",
+  for (const name of ["recognition", "runtime", "store", "attachment-groups", "snapshot-metadata", "service", "local-ocr-control", "artifacts", "editing", "appearance", "title-translations", "tasks", "batch-picker", "semantic-search",
     "source-regions", "pdf-context", "pdf-regions", "pdf-highlight", "pdf-selection", "scroll-sync", "reverse-selection", "comparison", "reader-layout", "reader-presentation",
-    "reader-panel", "reader-annotations", "reader-actions", "reader-session", "reader", "mcp-library", "mcp", "ui"]) {
+    "reader-find", "reader-panel", "reader-annotations", "reader-actions", "reader-session", "reader", "mcp-library", "mcp", "ui"]) {
     Services.scriptloader.loadSubScript(rootURI + `modules/${name}.js`, globalThis, "UTF-8");
   }
   PaperLoom.config = JSON.parse(await Zotero.File.getResourceAsync(rootURI + "config.json"));

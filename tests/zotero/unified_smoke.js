@@ -153,7 +153,9 @@ async function runUnifiedSmoke(legacy) {
     const modelSettings = PL.UI.settings(window);
     const field = id => modelSettings.document.getElementById(id);
     await waitFor(() => field("llm_concurrency")?.value === "3" && field("llm_api_key")?.placeholder.includes("无密钥"));
-    for (const [id, value] of [["llm_base_url", unifiedFixtureURL + "/fixture/v1"], ["llm_model","fixture"], ["llm_temperature",""]]) {
+    for (const [id, value] of [["llm_base_url", unifiedFixtureURL + "/fixture/v1"], ["llm_model","fixture"],
+        ["llm_temperature",""], ["llm_protocol","responses"], ["llm_reasoning","low"],
+        ["llm_prompt","Use terminology from the test domain."]]) {
       field(id).value = value;
       field(id).dispatchEvent(new modelSettings.Event("input",{bubbles:true}));
     }
@@ -162,8 +164,11 @@ async function runUnifiedSmoke(legacy) {
     field("tab-process").click();
     field("saveLocal").click();
     await waitFor(async () => (await PL.request("GET", "/api/settings")).llm_model === "fixture");
-    check((await PL.request("GET","/api/settings")).llm_base_url === unifiedFixtureURL + "/fixture/v1",
-      "Testing an edited configuration and clicking the main Save persists the same provider used by full-paper translation");
+    const modelConfig = await PL.request("GET","/api/settings");
+    check(modelConfig.llm_base_url === unifiedFixtureURL + "/fixture/v1" &&
+      modelConfig.llm_protocol === "responses" && modelConfig.llm_reasoning === "low" &&
+      modelConfig.llm_prompt === "Use terminology from the test domain.",
+      "Connection testing and Save persist Responses, reasoning and domain instructions for full-paper translation");
     modelSettings.close();
     const noPDF = new Zotero.Item("journalArticle");
     noPDF.setField("title", "Metadata-only smoke paper");
@@ -231,9 +236,21 @@ async function runUnifiedSmoke(legacy) {
     check(translated.ocrRevision === local.sourceRevision && translated.recognitionMode === "local" && translated.attachmentID,
       "Translation uses the saved local OCR snapshot via the core service");
     const children = await Zotero.Items.getAsync(parent.getAttachments());
+    const translatedMarkdown = children.find(item => item.attachmentContentType === "text/markdown" && item.relatedItems.includes(pdf.key));
     check([native.attachment, local.attachment, translated.attachment].every(item => item.parentItemID === parent.id) &&
-      children.some(item => item.attachmentContentType === "text/markdown" && PL.tags(item).includes(`paperloom:pdf:${pdf.key}`)),
-      "All new results on an existing paper, including translated Markdown, share its existing parent");
+      translatedMarkdown && [native.attachment, local.attachment, translated.attachment, translatedMarkdown].every(item =>
+        item.relatedItems.includes(pdf.key) && !PL.tags(item).some(tag => tag.startsWith("paperloom:"))),
+      "New OCR, translation and Markdown use Zotero relations without internal tags");
+    const pdfStoreKey = PL.Store.key(pdf);
+    const oldRecord = PL.Store.records[pdfStoreKey];
+    delete PL.Store.records[pdfStoreKey];
+    await PL.Store.reconcile();
+    check((await PL.Store.saved(pdf, "ocr")).attachmentKey === local.attachmentKey &&
+      (await PL.Store.saved(pdf, "translate")).attachmentKey === translated.attachmentKey &&
+      (await PL.Store.savedAttachment(translated.attachment, "translate")).language === "zh" &&
+      (await PL.Snapshots.forSource(pdf, "translate", "zh")).some(item => item.id === translatedMarkdown.id),
+      "New snapshots and Markdown recover without tags or a profile cache");
+    PL.Store.records[pdfStoreKey] = oldRecord;
     const mineruPaper = await Zotero.Attachments.importFromFile({file:smokePDFPath, parentItemID:parent.id, contentType:"application/pdf"});
     const mineru = await PL.Tasks.enqueue(mineruPaper, "ocr", window, {mode:"mineru-local"});
     const mineruSource = await IOUtils.readJSON(PathUtils.join(PathUtils.parent(await mineru.attachment.getFilePathAsync()), "source.json"));
@@ -254,6 +271,38 @@ async function runUnifiedSmoke(legacy) {
     const standaloneResult = await PL.Tasks.enqueue(standalone, "ocr", window, {mode:"layout"});
     check(standalone.parentItemID && standaloneResult.attachment.parentItemID === standalone.parentItemID,
       "Saving the first result of a standalone PDF automatically creates a single shared parent");
+    const standaloneTranslation = await PL.Tasks.enqueue(standalone, "translate", window);
+    const historicalMarkdown = Zotero.Items.get((await Zotero.Items.getAsync(standalone.parentItemID)).getAttachments())
+      .find(item => item.attachmentContentType === "text/markdown");
+    const historicalResult = standaloneResult.attachment;
+    for (const [item, role] of [[historicalResult, "ocr"], [standaloneTranslation.attachment, "reader"], [historicalMarkdown, "markdown"]]) {
+      const path = PathUtils.join(PathUtils.parent(await item.getFilePathAsync()), "manifest.json");
+      if (role === "markdown") await IOUtils.remove(path);
+      else {
+        const manifest = await IOUtils.readJSON(path);
+        delete manifest.zotero_attachment;
+        await IOUtils.writeJSON(path, manifest);
+      }
+      item.removeRelatedItem(standalone);
+      item.addTag(`paperloom:${role}`);
+      item.addTag(`paperloom:pdf:${standalone.key}`);
+      item.addTag("Keep this library tag");
+      await item.saveTx();
+      for (const tag of PL.tags(item).filter(tag => tag.startsWith("paperloom:"))) item.removeTag(tag);
+      await item.saveTx();
+    }
+    delete PL.Store.records[PL.Store.key(standalone)];
+    await PL.Store.reconcile();
+    check((await PL.Store.saved(standalone, "ocr")).attachmentKey === historicalResult.key &&
+      (await PL.Store.saved(standalone, "translate")).attachmentKey === standaloneTranslation.attachmentKey &&
+      (await PL.Tasks.sourceFor(historicalResult)).key === standalone.key && PL.tags(historicalResult).includes("Keep this library tag"),
+      "Legacy OCR and translation recover by PDF fingerprint after internal tags and local records are removed");
+    await PL.Tasks.clearTranslation(standalone);
+    check(standaloneTranslation.attachment.deleted && historicalMarkdown.deleted && !historicalResult.deleted,
+      "Clearing a tagless legacy translation finds its Markdown companion and preserves recognition");
+    await PL.Tasks.clearOCR(standalone);
+    check(historicalResult.deleted && !standalone.deleted && !(await PL.Store.saved(standalone, "ocr")),
+      "Clearing tagless recognition only trashes its matching snapshots");
     await Promise.race([PL.Tasks.runItems(window, "open-ocr", [native.attachment]), Zotero.Promise.delay(50000).then(() => {
       throw new Error("Opening the saved recognition result in Zotero timed out");
     })]);
@@ -265,11 +314,24 @@ async function runUnifiedSmoke(legacy) {
       "Shared reader shows recognition, scroll sync and highlighting controls");
     check(state.saved.attachmentID === native.attachmentID, "Opening a historical attachment selects that exact recognition snapshot");
     const annotationActor = () => state.frame.browsingContext.currentWindowGlobal.getActor("PaperLoomAnnotationSmoke");
+    const visibleActions = () => Array.from(state.pane.querySelectorAll(".paperloom-pane-toolbar button"), el =>
+      el.hidden || !el.getClientRects().length ? "hidden" : el.dataset.action).join();
+    const toolbar = visibleActions();
+    const paneButton = action => state.pane.querySelector('[data-action="' + action + '"]');
+    const findBar = state.pane.querySelector(".paperloom-find-bar");
+    const findInput = findBar.querySelector("input");
+    const search = query => {
+      findInput.value = query;
+      findInput.dispatchEvent(new window.Event("input", {bubbles:true}));
+    };
+    check(["ocr","translate","edit-ocr","show-ocr","bilingual","translation-only","block-compare","sync-scroll","find"]
+      .every(action=>toolbar.split(",").includes(action)), "Common reader controls are on the main toolbar");
     async function annotate(selector, words, translated = false) {
       const actor = annotationActor();
       await actor.sendQuery("select", {selector, words});
       let rendered;
-      await waitFor(async () => (rendered = await actor.sendQuery("palette")).point || rendered.status);
+      const failed = status => status?.match(/失败|无法|can't|must|未保存|错误|not a function/i);
+      await waitFor(async () => (rendered = await actor.sendQuery("palette")).point || failed(rendered.status));
       if (!rendered.point) throw new Error(rendered.status);
       const entries = () => translated ? Object.values(PL.Store.get(pdf)?.translationMarks || {}) : pdf.getAnnotations();
       const existing = new Set(entries().map(item => item.key));
@@ -277,21 +339,72 @@ async function runUnifiedSmoke(legacy) {
       window.windowUtils.sendMouseEvent("mousedown", frame.x+point.x+point.width/2, frame.y+point.y+point.height/2, 0, 1, 0);
       window.windowUtils.sendMouseEvent("mouseup", frame.x+point.x+point.width/2, frame.y+point.y+point.height/2, 0, 1, 0);
       await waitFor(async () => entries().some(item => !existing.has(item.key)) ||
-        !!(rendered = await actor.sendQuery("palette")).status?.match(/失败|无法|can't|must|未保存|错误|not a function/i));
+        !!failed((rendered = await actor.sendQuery("palette")).status));
       const saved = entries().find(item => !existing.has(item.key));
       if (!saved) throw new Error(rendered.status);
       return saved;
     }
     await PL.ReaderUI.setMode(reader, "ocr");
+    await waitFor(() => state.bridgeStatus === "ready");
+    check(toolbar === visibleActions() && paneButton("sync-scroll").disabled, "OCR mode keeps the same buttons and disables PDF sync");
+    await annotationActor().sendQuery("find-shortcut");
+    await waitFor(() => !findBar.hidden && window.document.activeElement === findInput);
+    search("we PRESENT");
+    await waitFor(async()=>await annotationActor().sendQuery("find-text") === "We present");
+    check(true,"Ctrl+F in parsed text finds the original with case-insensitive highlighting");
+    const counter = findBar.querySelector('[role="status"]');
+    const enter = shiftKey => findInput.dispatchEvent(new window.KeyboardEvent("keydown", {
+      key:"Enter",shiftKey,bubbles:true,cancelable:true,
+    }));
+    search(".*[");
+    await waitFor(()=>counter.textContent===PL.t("无匹配"));
+    search("e");
+    await waitFor(()=>counter.textContent.startsWith("1 / ") && Number(counter.textContent.split("/")[1])>1);
+    const matchCount = Number(counter.textContent.split("/")[1]);
+    enter(true);
+    await waitFor(()=>counter.textContent===matchCount+" / "+matchCount);
+    enter(false);
+    await waitFor(()=>counter.textContent==="1 / "+matchCount);
+    check(true,"Search treats punctuation literally and wraps with Shift+Enter and Enter");
+    findInput.dispatchEvent(new window.KeyboardEvent("keydown", {key:"Escape",bubbles:true,cancelable:true}));
+    await waitFor(async()=>findBar.hidden && !await annotationActor().sendQuery("find-text"));
+    const formula = await annotationActor().sendQuery("formula-layout");
+    check(formula.length===2 && formula.every(x=>x.visible && x.outerX<=1 && x.outerY<=1 && x.innerY<=1) &&
+      formula[0].innerX<=1 && formula[1].innerX>1,"Formula controls remain visible and only wide math scrolls horizontally "+JSON.stringify(formula));
     const exact = await annotate(".pl-target", "We present");
     check(exact.annotationText === "We present" && !exact.annotationComment &&
       JSON.parse(exact.annotationPosition).rects.length === 1 && state.mode === "ocr",
       "Recognition-only selection creates an exact native highlight without changing mode");
+    const nativeMatch = PL.PDFSelection.nativeMatch;
+    try {
+      PL.PDFSelection.nativeMatch = async () => null;
+      const fallback = await annotate(".pl-target", "a benchmark");
+      const fallbackRect = JSON.parse(fallback.annotationPosition).rects[0];
+      const previousRect = JSON.parse(exact.annotationPosition).rects[0];
+      check(fallback.annotationText === "a benchmark" && fallbackRect[0] > previousRect[0] &&
+        fallbackRect[2] > fallbackRect[0], "PDF.js fallback saves a real PDF annotation for a selected OCR phrase");
+      await fallback.eraseTx();
+    } finally { PL.PDFSelection.nativeMatch = nativeMatch; }
     await PL.ReaderUI.setMode(reader, "split");
     await PL.ReaderUI.showSaved(reader, translated, "translate");
     await waitFor(() => state.bridgeStatus === "ready");
     check(state.saved.attachmentID === translated.attachmentID && state.mode === "split",
       "The translated result opens in the same comparison reader");
+    check(toolbar === visibleActions() && !paneButton("sync-scroll").disabled, "Split reader keeps the same toolbar and enables PDF sync");
+    paneButton("find").click();
+    search("We present");
+    await waitFor(async()=>await annotationActor().sendQuery("find-text") === "We present");
+    paneButton("translation-only").click();
+    await waitFor(()=>findBar.textContent.includes(PL.t("无匹配")));
+    search("文档阅读基准");
+    await waitFor(async()=>await annotationActor().sendQuery("find-text") === "文档阅读基准");
+    state.find.close();
+    paneButton("show-ocr").click();
+    await waitFor(()=>state.kind === "ocr" && state.bridgeStatus === "ready" && !state.pendingLoad);
+    paneButton("bilingual").click();
+    await waitFor(()=>state.kind === "translate" && state.bridgeStatus === "ready" && !state.pendingLoad);
+    check(PL.ReaderPresentation.mode(state)==="bilingual" && state.saved.attachmentID===translated.attachmentID,
+      "Reader find follows visible languages and direct bilingual switching reuses the saved translation");
     const blockIndex = await PL.ReaderUI.readerActor(state.frame.browsingContext.currentWindowGlobal).sendQuery("block-index");
     const regions = blockIndex.flatMap(b => (b.regions?.length ? b.regions : [{page:b.page,bbox:b.bbox}])
       .filter(r => r.bbox?.length === 4).map(r => ({...r, block:b.block})));
@@ -338,6 +451,11 @@ async function runUnifiedSmoke(legacy) {
     clickContent(tools.remove);
     await waitFor(() => !PL.ReaderAnnotations.list(state).some(entry => entry.key === note.key));
     check(!pdf.getAnnotations().some(item => item.key === note.key), "Clicking a saved translated mark reopens its tools and deletes it locally");
+    const beforeUpdate = PL.Store.get(pdf).translations.zh.attachmentID;
+    state.pane.querySelector('[data-action="update-translation"]').click();
+    await waitFor(() => state.bridgeStatus === "ready" && state.saved?.attachmentID && state.saved.attachmentID !== beforeUpdate);
+    check(!translated.attachment.deleted && PL.Store.get(pdf).ocr.attachmentID === local.attachmentID,
+      "Update translation creates a new version from saved OCR and retains the previous translation");
     const previousStrings = PL.uiStrings;
     await PL.loadLocale("zh-Hant-TW");
     const traditional = PL.UI.settings(window);

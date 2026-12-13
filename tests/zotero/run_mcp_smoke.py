@@ -18,7 +18,6 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-URL = "http://127.0.0.1:23129/mcp"
 
 
 def wait_for(fn, message, timeout=45):
@@ -77,13 +76,13 @@ def install(port, xpi):
         call(seq + 2, "Addon:Install", {"path": str(xpi), "temporary": True})
 
 
-def probe_codex(run, token):
+def probe_codex(run, url, token):
     executable = shutil.which("codex")
     if not executable:
         raise RuntimeError("Codex CLI is required for --codex")
     name = "paperloom_mcp_fixture"
     with (run / "codex.log").open("wb") as log, subprocess.Popen(
-        [executable, "app-server", "-c", f'mcp_servers.{name}.url="{URL}"',
+        [executable, "app-server", "-c", f'mcp_servers.{name}.url="{url}"',
          "-c", f'mcp_servers.{name}.bearer_token_env_var="PAPERLOOM_MCP_FIXTURE_TOKEN"'],
         cwd=ROOT, env={**os.environ, "PAPERLOOM_MCP_FIXTURE_TOKEN": token},
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, encoding="utf-8",
@@ -111,7 +110,7 @@ def probe_codex(run, token):
             process.terminate()
 
 
-def exercise(run, token, paper, pdf, use_codex=False):
+def exercise(run, url, token, paper, pdf, use_codex=False):
     opener = build_opener(ProxyHandler({}))
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                "Authorization": "Bearer " + token}
@@ -122,7 +121,7 @@ def exercise(run, token, paper, pdf, use_codex=False):
         seq += 1
         message = {"jsonrpc": "2.0", "id": seq, "method": method, "params": params or {}}
         try:
-            with opener.open(Request(URL, json.dumps(message).encode(),
+            with opener.open(Request(url, json.dumps(message).encode(),
                                      {**headers, **(extra_headers or {})}), timeout=10) as response:
                 assert response.status == expected
                 return json.load(response)["result"]
@@ -141,7 +140,7 @@ def exercise(run, token, paper, pdf, use_codex=False):
     assert rpc("initialize", {"protocolVersion": "2025-11-25"})["protocolVersion"] == "2025-11-25"
     assert len(rpc("tools/list")["tools"]) == 6
     if use_codex:
-        probe_codex(run, token)
+        probe_codex(run, url, token)
     by_title = tool("search_papers", query="MCP fixture")
     by_doi = tool("search_papers", query="10.9876/mcp-fixture")
     assert by_title == by_doi and by_title["papers"][0]["paper_id"] == paper
@@ -228,9 +227,11 @@ def main():
     translation = source.doc_dir / "translations" / translated["id"]
     (translation / "manifest.json").write_text(json.dumps({**translated, "ocr_revision":
         json.loads((ocr / "manifest.json").read_text(encoding="utf-8"))["source_revision"]}), encoding="utf-8")
-    with socket.socket() as probe:
+    with socket.socket() as probe, socket.socket() as mcp_probe:
         probe.bind(("127.0.0.1", 0))
+        mcp_probe.bind(("127.0.0.1", 0))
         marionette_port = probe.getsockname()[1]
+        mcp_port = mcp_probe.getsockname()[1]
 
     prefs = {"extensions.zotero.useDataDir": True, "extensions.zotero.dataDir": str(data_dir),
              "extensions.paperloom.uiLocale": "fr", "extensions.zotero.firstRun": False, "extensions.zotero.sync.autoSync": False,
@@ -250,6 +251,9 @@ def main():
             value = source.read(name)
             if name == "bootstrap.js":
                 value += b"\nconst mcpTest = " + json.dumps(constants).encode() + b";\n" + harness
+            if name == "modules/mcp.js":
+                assert b"const port = 23129," in value
+                value = value.replace(b"const port = 23129,", f"const port = {mcp_port},".encode(), 1)
             test.writestr(name, value)
 
     with (run / "zotero.log").open("wb") as log:
@@ -265,7 +269,8 @@ def main():
             if result.exists():
                 raise RuntimeError(result.read_text(encoding="utf-8"))
             connection = json.loads(ready.read_text(encoding="utf-8"))
-            exercise(run, connection["token"], connection["paper_id"], connection["pdf_key"], args.codex)
+            exercise(run, f"http://127.0.0.1:{mcp_port}/mcp", connection["token"], connection["paper_id"],
+                     connection["pdf_key"], args.codex)
             report = wait_for(lambda: result.exists() and json.loads(result.read_text(encoding="utf-8")), "MCP test did not stop")
             assert report.get("ok"), report
             print("Zotero MCP smoke passed: HTTP authorization, search, source, translation, approval, rejection, stale proposal and shutdown.")

@@ -23,14 +23,14 @@ export function alignSelection(source, target, start, end, original = false) {
   return match?.text.replace(/\s+/g, " ") || null;
 }
 
-export function textModel(root) {
+export function textModel(root, {includeHeadings = false} = {}) {
   const entries = [], doc = root.ownerDocument;
   const walker = doc.createTreeWalker(root, 4);
   let text = "", node;
   while ((node = walker.nextNode())) {
     if (node.parentElement?.closest('button,.pl-block-tools,.pl-role,mjx-assistive-mml,[hidden]')) continue;
     const heading = node.parentElement?.closest("h2");
-    if (heading && /^(?:abstract|摘要)$/i.test(heading.textContent.trim())) continue;
+    if (!includeHeadings && heading && /^(?:abstract|摘要)$/i.test(heading.textContent.trim())) continue;
     entries.push({node, start: text.length, end: text.length + node.data.length});
     text += node.data;
   }

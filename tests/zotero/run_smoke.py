@@ -261,6 +261,24 @@ def main():
                 "我们提出了一个支持公式的文档阅读基准。该方法结合原生文本提取与视觉语言识别，保留表格、公式和段落结构。",
             )
             return {"choices": [{"message": {"content": text}}]}
+
+        @app.post("/fixture/v1/responses")
+        def fixture_responses(body: dict):
+            instructions = body["instructions"]
+            assert "Use terminology from the test domain." in instructions
+            assert body["reasoning"] == {"effort": "low"}
+            assert body["store"] is False and "temperature" not in body
+            if not body.get("stream"):
+                return Response('{"detail":"Stream must be set to true"}', status_code=400,
+                                media_type="application/json")
+            messages = [{"role": "user", "content": body["input"][-1]["content"][0]["text"]}]
+            if "Translate the academic paper title" in instructions or "academic excerpt" in instructions:
+                messages.insert(0, {"role": "system", "content": instructions})
+            translated = fixture_llm({"messages": messages})["choices"][0]["message"]["content"]
+            event = {"type": "response.completed", "response": {"status": "completed", "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": translated}]},
+            ]}}
+            return Response("data: " + json.dumps(event) + "\n\n", media_type="text/event-stream")
     (settings.workspace / "settings.json").write_text(json.dumps({
         "llm_base_url": "http://127.0.0.1:1/v1", "llm_model": "smoke", "lang_to": "zh"
     }))

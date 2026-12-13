@@ -34,11 +34,11 @@
       }
       catch (error) { Zotero.logError(error); return known; }
     },
-    async rects(context, page, regions) {
+    async rects(context, page, regions, {canonical = false} = {}) {
       const boxes = regions.filter(region => region.page === page);
       if (!boxes.length) return [];
       try {
-        const viewport = PL.PDFContext.page(context, page - 1)?.viewport
+        const viewport = (!canonical && PL.PDFContext.page(context, page - 1)?.viewport)
           || PL.SourceRegions.viewport(await context.pdf.getPage(page));
         return boxes.map(region => {
           const first = viewport.convertToPdfPoint(region.bbox[0] * viewport.width, region.bbox[1] * viewport.height);

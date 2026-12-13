@@ -1,6 +1,7 @@
 import { isSavedReader, actionPayload, READER_PROTOCOL } from "./reader-protocol.mjs";
 import { enhance, exportPage } from "./paper-layout.mjs";
 import { ReaderInteractions } from "./reader-interactions.mjs";
+import { ReaderFind } from "./reader-find.mjs";
 import { ReverseHighlight } from "./reverse-highlight.mjs";
 import { localizeReader } from "./reader-localization.mjs";
 
@@ -143,6 +144,7 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
   report(error) { console.error("[PaperLoom saved-reader bridge]", error?.message || String(error)); }
   didDestroy() {
     this.destroyed = true;
+    this.find?.destroy();
     this.interactions?.destroy();
     this.reverseHighlight?.destroy();
     this.localeObserver?.disconnect();
@@ -168,6 +170,9 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
   }
   applyView(data) {
     this.document.body.dataset.paperEmbedded="true";
+    if (!this.find || this.find.doc !== this.document) {
+      this.find?.destroy(); this.find = new ReaderFind(this);
+    }
     if (!this.interactions || this.interactions.doc !== this.document || this.interactions.destroyed) {
       this.interactions?.destroy(); this.interactions = new ReaderInteractions(this);
     }
@@ -199,6 +204,7 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
   receiveMessage(message) {
     if (message.name === "reader-connect") { this.attempts = 0; return this.connect(); }
     if (!this.document.body) return null;
+    if (message.name === "reader-find") return this.find?.search(message.data) || {index:0,count:0};
     if (message.name === "table-data") {
       const excel=this.contentWindow.wrappedJSObject.PaperLoomExcel;
       return Array.from(this.document.querySelectorAll(".pl-target table")).map((table,index)=>({name:`表${index+1}`,rows:excel.tableRows(table)}));

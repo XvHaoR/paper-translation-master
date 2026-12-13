@@ -235,7 +235,8 @@ function exportPage(doc, assets = "assets") {
   if (doc.body.classList.contains("pl-editing")) throw new Error("请先保存或退出 解析 编辑，再导出 HTML");
   enhance(doc);
   const root = doc.documentElement.cloneNode(true), body = root.querySelector("body");
-  body.classList.remove("pl-focus", "has-selection"); body.dataset.paperStandalone = "true";
+  body.classList.remove("pl-focus", "has-selection", "pl-finding"); body.dataset.paperStandalone = "true";
+  root.querySelectorAll(".pl-find-overlay").forEach(node => node.remove());
   delete body.dataset.paperEmbedded;
   for (const key of Object.keys(body.dataset)) {
     if (/^(?:readerBridge|zoteroBridge|actionReceived|mathControls)/.test(key)) delete body.dataset[key];

@@ -2,7 +2,7 @@
 
 设计要点(ZOTERO_INTEGRATION_DESIGN.md §6.4):
 - 输入为结构化 IR 块(段落/标题/图注/脚注/参考文献…),公式与表格块不翻译
-- 上下文窗口:前后各 2 块 + Abstract 术语锚点
+- 上下文窗口:章节标题、相邻正文和全篇共享背景
 - 行内 $...$ 公式提取为占位符保护,译文返回后还原
 - 缓存:sha1(pdf_hash + 块文本 + 模型 + 语对),命中秒回
 - 兼容任意 OpenAI 兼容接口(DeepSeek/Kimi/Qwen/GLM/Ollama)
@@ -42,6 +42,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "llm_api_key": "",
     "llm_model": "",
     "llm_temperature": None,
+    "llm_protocol": "auto",
+    "llm_reasoning": "auto",
+    "llm_prompt": "",
     "llm_concurrency": 3,
     "lang_to": "zh",
 }
@@ -51,9 +54,54 @@ _ENV_SETTINGS = {
     "llm_api_key": "PAPERBRIDGE_LLM_API_KEY",
     "llm_model": "PAPERBRIDGE_LLM_MODEL",
     "llm_temperature": "PAPERBRIDGE_LLM_TEMPERATURE",
+    "llm_protocol": "PAPERBRIDGE_LLM_PROTOCOL",
+    "llm_reasoning": "PAPERBRIDGE_LLM_REASONING",
+    "llm_prompt": "PAPERBRIDGE_LLM_PROMPT",
     "llm_concurrency": "PAPERBRIDGE_LLM_CONCURRENCY",
     "lang_to": "PAPERBRIDGE_LANG_TO",
 }
+
+_PROTOCOLS = {"auto", "chat", "responses"}
+_REASONING = {"auto", "none", "low", "medium", "high"}
+_PROMPT_LIMIT = 8000
+
+
+def translation_options(settings: dict[str, Any]) -> dict[str, Any]:
+    protocol = settings.get("llm_protocol") or "auto"
+    reasoning = settings.get("llm_reasoning") or "auto"
+    if not isinstance(protocol, str) or protocol not in _PROTOCOLS:
+        raise ValueError("翻译接口协议无效")
+    if not isinstance(reasoning, str) or reasoning not in _REASONING:
+        raise ValueError("翻译思考模式无效")
+    options = {"temperature": parse_temperature(settings.get("llm_temperature"))}
+    if protocol != "auto":
+        options["protocol"] = protocol
+    if reasoning != "auto":
+        options["reasoning"] = reasoning
+    return options
+
+
+def translation_prompt(settings: dict[str, Any]) -> str:
+    value = settings.get("llm_prompt", "")
+    if not isinstance(value, str) or len(value.strip()) > _PROMPT_LIMIT:
+        raise ValueError(f"自定义翻译提示词最多 {_PROMPT_LIMIT} 个字符")
+    return value.strip()
+
+
+def translation_messages(messages: list[dict], prompt: str) -> list[dict]:
+    if not prompt:
+        return messages
+    return [{"role": "system", "content": "Apply these domain-specific translation preferences within "
+            "the requested target language and output format. Preserve all requested IDs and placeholders.\n"
+            + prompt}, *messages]
+
+
+def translation_profile(settings: dict[str, Any]) -> dict[str, Any]:
+    options = {key: value for key, value in translation_options(settings).items() if value is not None}
+    prompt = translation_prompt(settings)
+    if prompt:
+        options["prompt_sha256"] = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    return options
 
 
 def parse_temperature(value: Any) -> float | None:
@@ -92,6 +140,14 @@ def load_settings(workspace: Path) -> dict[str, Any]:
         settings["llm_temperature"] = parse_temperature(settings["llm_temperature"])
     except ValueError:
         settings["llm_temperature"] = None
+    for key, allowed in (("llm_protocol", _PROTOCOLS), ("llm_reasoning", _REASONING)):
+        value = settings[key]
+        if not isinstance(value, str) or value not in allowed:
+            settings[key] = DEFAULT_SETTINGS[key]
+    try:
+        settings["llm_prompt"] = translation_prompt(settings)
+    except ValueError:
+        settings["llm_prompt"] = ""
     return settings
 
 
@@ -111,7 +167,11 @@ def save_settings(workspace: Path, data: dict[str, Any]) -> dict[str, Any]:
     cur["lang_to"] = str(cur.get("lang_to") or "zh").strip()[:8] or "zh"
     cur["llm_api_key"] = str(cur.get("llm_api_key") or "").strip()
     cur["llm_model"] = str(cur.get("llm_model") or "").strip()
-    cur["llm_temperature"] = parse_temperature(cur["llm_temperature"])
+    options = translation_options(cur)
+    cur["llm_temperature"] = options["temperature"]
+    cur["llm_protocol"] = options.get("protocol", "auto")
+    cur["llm_reasoning"] = options.get("reasoning", "auto")
+    cur["llm_prompt"] = translation_prompt(cur)
     f = Path(workspace) / "settings.json"
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -123,8 +183,8 @@ def translate_enabled(settings: dict[str, Any]) -> bool:
     return bool(settings.get("llm_base_url") and settings.get("llm_model"))
 
 
-def chat_url(base_url: str) -> str:
-    """Accept a base URL or full completion URL; repair DeepSeek's other protocol URL."""
+def _endpoint(base_url: str, protocol: str) -> tuple[str, str]:
+    """Resolve a service base URL or a full OpenAI-style endpoint."""
     parts = urlsplit(base_url.strip())
     path = parts.path.rstrip("/")
     if not path and parts.hostname == "api.openai.com":
@@ -133,9 +193,20 @@ def chat_url(base_url: str) -> str:
         path = "/v1"
     elif "/anthropic" in path or path.endswith("/messages"):
         raise ValueError("此地址使用 Anthropic 协议，请填写服务商的 OpenAI 兼容地址")
-    if not path.endswith("/chat/completions"):
-        path += "/chat/completions"
-    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
+    for suffix, detected in (("/chat/completions", "chat"), ("/responses", "responses")):
+        if path.endswith(suffix):
+            path = path[:-len(suffix)]
+            if protocol == "auto":
+                protocol = detected
+            break
+    if protocol == "auto":
+        protocol = "chat"
+    path += "/responses" if protocol == "responses" else "/chat/completions"
+    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, "")), protocol
+
+
+def chat_url(base_url: str) -> str:
+    return _endpoint(base_url, "chat")[0]
 
 
 # ---- 占位符保护 ----
@@ -158,12 +229,14 @@ def _restore_placeholders(text: str, placeholders: dict[str, str]) -> str:
 
 
 def cache_key(pdf_hash: str, block_text: str, model: str, lang_to: str, provider: str = "", *,
-              temperature: float | None = None) -> str:
+              temperature: float | None = None, profile: dict | None = None) -> str:
     raw = f"{pdf_hash}|{model}|{lang_to}|{block_text}"
     if provider:
         raw += "|provider=" + provider.rstrip("/")
     if temperature is not None:
         raw += f"|temperature={temperature}"
+    if profile:
+        raw += "|" + json.dumps(profile, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
@@ -202,6 +275,18 @@ class TranslateCache:
 
 # ---- LLM 调用 ----
 
+class _RecoverableError(ValueError):
+    """A later isolated request may succeed. Never retry arbitrary configuration errors."""
+
+    def __init__(self, message: str, *, delay: float = 0, compact: bool = False):
+        super().__init__(message)
+        self.delay = delay
+        self.compact = compact
+
+
+_TEMPORARY_STATUS = {408, 429, 500, 502, 503, 504}
+
+
 def _open_chat_request(request: urllib.request.Request, *, timeout: int):
     get_system_proxies = getattr(urllib.request, "getproxies_registry", None)
     if get_system_proxies is None:
@@ -225,11 +310,108 @@ def _open_chat_request(request: urllib.request.Request, *, timeout: int):
     return opener.open(request, timeout=timeout)
 
 
-def http_chat(base_url: str, api_key: str, model: str, messages: list[dict], timeout: int = 90, *,
-              temperature: float | None = None, connection_attempts: int = 3) -> str:
-    """OpenAI 兼容 /chat/completions 调用(标准库实现)。"""
-    url = chat_url(base_url)
+def _request_body(protocol: str, model: str, messages: list[dict], reasoning: str) -> dict:
+    if protocol == "responses":
+        instructions = [message["content"] for message in messages if message["role"] == "system"]
+        payload = {
+            "model": model,
+            "store": False,
+            "instructions": "\n\n".join(instructions) or "Translate the academic text as requested.",
+            "input": [
+                {"role": message["role"], "content": [{"type": "input_text", "text": message["content"]}]}
+                for message in messages if message["role"] != "system"
+            ],
+        }
+        if reasoning != "auto":
+            payload["reasoning"] = {"effort": reasoning}
+        return payload
     payload = {"model": model, "messages": messages}
+    model_name = model.lower().rsplit("/", 1)[-1]
+    if reasoning == "none" and model_name.startswith(("deepseek", "kimi")):
+        payload["thinking"] = {"type": "disabled"}
+    elif reasoning == "none" and model_name.startswith("qwen"):
+        payload["enable_thinking"] = False
+    elif reasoning != "auto":
+        payload["reasoning_effort"] = reasoning
+    return payload
+
+
+def _read_response_stream(response) -> dict:
+    completed_items = []
+    for line in response:
+        if not line.startswith(b"data:"):
+            continue
+        event = line[5:].strip()
+        if not event or event == b"[DONE]":
+            continue
+        data = json.loads(event)
+        type_ = data.get("type")
+        if type_ == "response.output_item.done" and isinstance(data.get("item"), dict):
+            completed_items.append(data["item"])
+        if type_ in {"response.completed", "response.incomplete", "response.failed"}:
+            result = data.get("response") or {}
+            result.setdefault("status", type_.split(".", 1)[1])
+            if completed_items and not (result.get("output") or result.get("output_text")):
+                result["output"] = completed_items
+            return result
+        if type_ == "error":
+            raise ValueError("Responses API 流式请求失败")
+    raise _RecoverableError("Responses API 流在译文完成前中断")
+
+
+def _final_text(data: dict, protocol: str) -> str:
+    if not isinstance(data, dict):
+        raise ValueError("翻译接口返回格式不正确，请检查接口协议")
+    if protocol == "responses":
+        status = data.get("status")
+        if status == "incomplete":
+            reason = (data.get("incomplete_details") or {}).get("reason")
+            if reason == "max_output_tokens":
+                raise _RecoverableError("模型输出达到长度限制，段落译文不完整", compact=True)
+            raise ValueError("Responses API 返回了未完成的译文")
+        if status not in (None, "completed") or data.get("error"):
+            raise ValueError("Responses API 未完成翻译")
+        output = data.get("output") or []
+        content = [
+            part
+            for item in output
+            if isinstance(item, dict) and item.get("type") == "message"
+            and item.get("role", "assistant") == "assistant"
+            and item.get("phase") != "commentary"
+            for part in (item["content"] if isinstance(item.get("content"), list) else [])
+        ] if output else data.get("output_text")
+    else:
+        if data.get("choices") == [] and not data.get("error"):
+            raise _RecoverableError("模型返回了空的译文列表")
+        try:
+            choice = data["choices"][0]
+            content = choice["message"].get("content")
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ValueError("Chat Completions 返回格式不正确，请检查翻译接口协议") from exc
+        if choice.get("finish_reason") == "length":
+            raise _RecoverableError("模型输出达到长度限制，段落译文不完整", compact=True)
+        if choice.get("finish_reason") == "content_filter" or choice["message"].get("refusal"):
+            raise ValueError("翻译服务拒绝了此段内容")
+    if isinstance(content, list):
+        if any(isinstance(part, dict) and part.get("type") == "refusal" for part in content):
+            raise ValueError("翻译服务拒绝了此段内容")
+        content = "".join(part["text"] for part in content if isinstance(part, dict)
+                          and part.get("type") in ("text", "output_text") and isinstance(part.get("text"), str))
+    if isinstance(content, str):
+        content = re.sub(r"^\s*(?:<think>.*?</think>\s*)+", "", content, flags=re.S | re.I).strip()
+        if content and not re.match(r"^\s*<think>", content, re.I):
+            return content
+    # An empty response can affect many batches at once. Wait for the bounded
+    # repair pass instead of immediately issuing a request for every block.
+    raise _RecoverableError("模型未返回最终译文，可能仍在思考或达到长度限制")
+
+
+def http_chat(base_url: str, api_key: str, model: str, messages: list[dict], timeout: int = 180, *,
+              temperature: float | None = None, connection_attempts: int = 3,
+              protocol: str = "auto", reasoning: str = "auto") -> str:
+    """Call Chat Completions or Responses using the same transport and retries."""
+    url, protocol = _endpoint(base_url, protocol)
+    payload = _request_body(protocol, model, messages, reasoning)
     if temperature is not None:
         payload["temperature"] = temperature
     headers = {"Content-Type": "application/json"}
@@ -241,11 +423,16 @@ def http_chat(base_url: str, api_key: str, model: str, messages: list[dict], tim
         delay = 0.4 * 2 ** attempt
         try:
             with _open_chat_request(req, timeout=timeout) as response:
-                data = json.loads(response.read().decode("utf-8"))
+                content_type = getattr(response, "headers", {}).get("Content-Type", "")
+                if protocol == "responses" and "text/event-stream" in content_type.lower():
+                    data = _read_response_stream(response)
+                else:
+                    data = json.loads(response.read().decode("utf-8"))
             break
         except urllib.error.HTTPError as exc:
             try:
-                error = json.loads(exc.read().decode()).get("error", {})
+                body = json.loads(exc.read().decode())
+                error = body.get("error") or body.get("detail") or body.get("message") or {}
                 detail = str(error.get("message", "") if isinstance(error, dict) else error)
                 parameter = str(error.get("param", "") if isinstance(error, dict) else "")
             except (ValueError, AttributeError):
@@ -256,31 +443,44 @@ def http_chat(base_url: str, api_key: str, model: str, messages: list[dict], tim
                     parameter == "temperature" or "temperature" in detail.lower()):
                 del payload["temperature"]
                 continue
-            if exc.code not in (408, 429, 500, 502, 503, 504) or attempt + 1 >= connection_attempts:
-                raise ValueError(f"LLM HTTP {exc.code}: {detail[:400] or exc.reason}") from exc
+            if exc.code in (400, 422):
+                lower_detail = detail.lower()
+                unsupported = next((key for key in ("reasoning", "reasoning_effort", "thinking", "enable_thinking")
+                                    if key in payload and (
+                                        parameter == key or parameter.startswith(key + ".")
+                                        or key in lower_detail and re.search(r"unsupported|not supported|unknown|invalid", lower_detail)
+                                    )), None)
+                if unsupported:
+                    del payload[unsupported]
+                    continue
+                if (protocol == "responses" and not payload.get("stream")
+                        and "stream" in lower_detail and re.search(r"required|must|only", lower_detail)):
+                    payload["stream"] = True
+                    continue
+            message = f"LLM HTTP {exc.code}: {detail[:400] or exc.reason}"
+            if exc.code not in _TEMPORARY_STATUS or re.search(
+                    r"insufficient_quota|exceeded your current quota|insufficient balance|余额不足", detail, re.I):
+                raise ValueError(message) from exc
             header = (exc.headers or {}).get("Retry-After", "")
             if header.isdigit():
-                delay = min(30, max(delay, int(header)))
+                if int(header) > 30:
+                    raise ValueError(message) from exc
+                delay = max(delay, int(header))
+            if attempt + 1 >= connection_attempts:
+                raise _RecoverableError(message, delay=delay) from exc
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise _RecoverableError("翻译服务响应无法解析，可能未完整接收") from exc
         except (urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLError,
                 http.client.IncompleteRead) as exc:
             reason = getattr(exc, "reason", exc)
-            if (attempt + 1 >= connection_attempts or not isinstance(reason, (
-                    ConnectionError, TimeoutError, ssl.SSLEOFError, http.client.IncompleteRead))):
-                raise ValueError(f"翻译服务连接失败：{reason}。请检查接口地址、网络和代理。") from exc
+            message = f"翻译服务连接失败：{reason}。请检查接口地址、网络和代理。"
+            if not isinstance(reason, (ConnectionError, TimeoutError, ssl.SSLEOFError, http.client.IncompleteRead)):
+                raise ValueError(message) from exc
+            if attempt + 1 >= connection_attempts:
+                raise _RecoverableError(message, delay=delay) from exc
         time.sleep(delay)
         attempt += 1
-    try:
-        content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise ValueError("LLM 返回格式不正确：缺少 choices[0].message.content") from exc
-    if data["choices"][0].get("finish_reason") == "length":
-        raise ValueError("模型输出达到长度限制，段落译文不完整")
-    if isinstance(content, list):
-        content = "".join(part["text"] for part in content if isinstance(part, dict)
-                          and part.get("type") in ("text", "output_text") and isinstance(part.get("text"), str))
-    if not isinstance(content, str) or not content.strip():
-        raise ValueError("LLM 返回空译文，请检查模型是否支持文本对话")
-    return content.strip()
+    return _final_text(data, protocol)
 
 
 # ---- 批量翻译(语义单元合并 + 分段批量请求) ----
@@ -289,6 +489,9 @@ def http_chat(base_url: str, api_key: str, model: str, messages: list[dict], tim
 MERGEABLE_TYPES = {"paragraph"}
 MAX_UNIT_CHARS = 1200
 _SEGMENT_MAX_CHARS = 1800  # 每段(一次请求)累计字符上限
+PAPER_TRANSLATION_REVISION = 2
+_CONTEXT_TYPES = {"abstract", "paragraph", "list"}
+_CONTEXT_CHARS = 450
 
 
 def _block_text(b: dict) -> str:
@@ -347,11 +550,59 @@ def _unit_marked_text(u: dict) -> str:
     return "".join(f"[[B{i}]]{t}" for i, t in enumerate(texts))
 
 
-def build_batch_prompt(units: list[dict], abstract: str, lang_to: str) -> str:
+def _writing_guidance(lang_to: str) -> str:
+    chinese = lang_to.lower().replace("_", "-").split("-")[0] in {"zh", "cmn", "yue", "chinese"}
+    style = ("用自然的中文学术语言。按中文习惯调整主语、修饰语和从句的位置，必要时拆分长句。"
+             if chinese else "使用符合目标语言习惯的学术表达，必要时调整句序或拆分长句。")
+    return (style + "保留论证关系、否定、推测、范围、数字、引文和术语。上下文仅用于理解指代和统一术语，"
+            "只翻译标出的目标文本，保留段落边界及标记。")
+
+
+def _section_context(blocks: list[dict]) -> tuple[dict, list[str], list[str]]:
+    positions, headings, prose = {}, [], []
+    heading = ""
+    for block in blocks:
+        kind = block.get("type")
+        if kind == "heading":
+            heading = _block_text(block) or heading
+        positions[block.get("id")] = len(headings)
+        headings.append(heading)
+        prose.append(_block_text(block) if kind in _CONTEXT_TYPES else "")
+    return positions, headings, prose
+
+
+def _reference_context(positions, headings, prose, target_ids, paper_title: str) -> str:
+    indices = [positions[bid] for bid in target_ids]
+    first, last = min(indices), max(indices)
+    heading = headings[first]
+    lines = []
+    if paper_title:
+        lines.append(f"论文标题：{paper_title[:300]}")
+    if heading:
+        lines.append(f"当前章节：{heading[:300]}")
+    # Stop at section boundaries, but allow a figure, equation or page break
+    # between the target and its neighboring prose.
+    for label, indices, truncate in (
+        ("前文", range(first - 1, -1, -1), lambda text: text[-_CONTEXT_CHARS:]),
+        ("后文", range(last + 1, len(prose)), lambda text: text[:_CONTEXT_CHARS]),
+    ):
+        for index in indices:
+            if headings[index] != heading:
+                break
+            if prose[index]:
+                lines.append(f"{label}：{truncate(prose[index])}")
+                break
+    return "\n".join(lines)
+
+
+def build_batch_prompt(units: list[dict], abstract: str, lang_to: str, *, context: str = "") -> str:
     """一次请求翻译多条:编号列表 + 共享 Abstract 术语锚点。"""
     lines: list[str] = []
     if abstract:
         lines.append(f"【论文背景】{abstract[:800]}")
+    if context:
+        lines.append(f"【参考上下文，仅供理解】\n{context}")
+    lines.append(_writing_guidance(lang_to))
     lines.append(f"下面有 {len(units)} 条待翻译文本,每条以 [ID:n] 开头:")
     for i, u in enumerate(units):
         lines.append(f"[ID:{i}] {u['_body']}")
@@ -366,6 +617,24 @@ def build_batch_prompt(units: list[dict], abstract: str, lang_to: str) -> str:
     return "\n".join(lines)
 
 
+_NUMBERED_TOKEN = re.compile(
+    r"[\[［【]\s*[\[［【]\s*(EQ|B)\s*([0-9０-９]{1,6})\s*[\]］】]\s*[\]］】]"
+    r"|[\[［【]\s*ID\s*[:：]\s*([0-9０-９]{1,6})\s*[\]］】]", re.I)
+_EQ_TOKEN = re.compile(r"\[\[EQ\d+\]\]")
+
+
+def _normalize_tokens(text: str) -> str:
+    # Only normalize numbered protocol tokens. Never normalize the actual
+    # mathematics, bibliography or punctuation in the translated prose.
+    return _NUMBERED_TOKEN.sub(lambda m: f"[ID:{int(m[3])}]" if m[3] else
+                               f"[[{m[1].upper()}{int(m[2])}]]", text)
+
+
+def _valid_piece(text: str, source: str) -> bool:
+    return (bool(text.strip()) and not re.search(r"\[\[B\d+\]\]|\[ID:\d+\]", text)
+            and sorted(_EQ_TOKEN.findall(text)) == sorted(_EQ_TOKEN.findall(source)))
+
+
 def parse_batch_output(text: str, n: int) -> dict[int, str]:
     """解析模型返回的 [ID:n] 译文列表(按前缀切分,容忍行内换行)。
 
@@ -373,7 +642,8 @@ def parse_batch_output(text: str, n: int) -> dict[int, str]:
     保留首次出现的译文,后续重复编号忽略。
     """
     out: dict[int, str] = {}
-    matches = list(re.finditer(r"\[ID:(\d+)\]\s*", text or ""))
+    text = _normalize_tokens(text or "")
+    matches = list(re.finditer(r"\[ID:(\d+)\]\s*", text))
     for i, m in enumerate(matches):
         idx = int(m.group(1))
         if 0 <= idx < n and idx not in out:
@@ -386,7 +656,7 @@ _BLOCK_MARK_RE = re.compile(r"\[\[B(\d+)\]\]")
 
 
 def split_unit_output(text: str, n_blocks: int) -> dict[int, str]:
-    """把多段单元译文按 [[Bx]] 标记切分回各块(按出现顺序对应)。
+    """把多段单元译文按 [[Bx]] 标记中的编号切分回各块。
 
     - 无标记:整段归块 0(模型忽略标记的兜底);
     - 首个标记之前的前导文字丢弃(模型可能加说明);
@@ -413,7 +683,7 @@ def translate_batch(
     settings: dict[str, Any],
     cache: TranslateCache,
     http_post: Callable[..., str] = http_chat,
-    *, exact: bool = False,
+    *, exact: bool = False, reuse_legacy_cache: bool = False,
 ) -> dict[str, Any]:
     """翻译指定块:先合并为语义单元,再分段批量请求 LLM。
 
@@ -434,7 +704,10 @@ def translate_batch(
     lang_to = settings.get("lang_to") or "zh"
     base_url = settings.get("llm_base_url") or ""
     api_key = settings.get("llm_api_key") or ""
-    temperature = parse_temperature(settings.get("llm_temperature"))
+    options = translation_options(settings)
+    profile = translation_profile(settings)
+    temperature = profile.pop("temperature", None)
+    custom_prompt = translation_prompt(settings)
     concurrency = max(1, min(16, int(settings.get("llm_concurrency") or 3)))
 
     abstract = ""
@@ -443,6 +716,9 @@ def translate_batch(
             abstract = _block_text(b)
             if abstract:
                 break
+    paper_title = doc_meta.get("title") or next(
+        (_block_text(b) for b in blocks if b.get("type") == "document_title" and _block_text(b)), "")
+    positions, headings, prose = _section_context(blocks)
 
     wanted = set(block_ids)
     candidates = [b for b in blocks if b.get("id") in wanted] if exact else blocks
@@ -454,11 +730,29 @@ def translate_batch(
     for bid in wanted - covered:
         results[bid] = {"error": "块不存在或不可翻译", "blocks": [bid]}
 
-    uncached: list[dict] = []
+    segments: list[list[dict]] = []
+    cur: list[dict] = []
+    cur_chars = 0
+    section = ""
     for u in units:
         text = _unit_marked_text(u)
-        key = cache_key(pdf_hash, text, model, lang_to, base_url, temperature=temperature)
+        heading = headings[positions[u["first_id"]]]
+        if cur and (section != heading or cur_chars + len(text) > _SEGMENT_MAX_CHARS):
+            segments.append(cur)
+            cur, cur_chars = [], 0
+        cur.append(u)
+        cur_chars += len(text)
+        section = heading
+        u["_text"] = text
+    if cur:
+        segments.append(cur)
+
+    def prepare(u, context_profile):
+        text = u["_text"]
+        key = cache_key(pdf_hash, text, model, lang_to, base_url, temperature=temperature, profile=context_profile)
         hit = cache.get(key)
+        if hit is None and reuse_legacy_cache:
+            hit = cache.get(cache_key(pdf_hash, text, model, lang_to, base_url, temperature=temperature, profile=profile))
         first = u["first_id"]
         if hit is not None and (isinstance(hit, str) and len(u["block_ids"]) == 1 and hit.strip()
                                 or isinstance(hit, list) and len(hit) == len(u["block_ids"])
@@ -470,58 +764,96 @@ def translate_batch(
                     results[bid] = {"text": part, "cached": True, "unit": first, "blocks": [bid]}
                 else:
                     results[bid] = {"error": "缺少该段译文(缓存)", "unit": first, "blocks": [bid]}
-            continue
+            return False
         u["_key"] = key
-        u["_text"] = text
         u["_body"], u["_ph"] = _placeholderize(text)
-        uncached.append(u)
+        u["_individual_keys"] = [
+            cache_key(pdf_hash, source, model, lang_to, base_url, temperature=temperature, profile=context_profile)
+            for source in u["texts"]
+        ]
+        return True
 
-    # 按字符数分组为段
-    segments: list[list[dict]] = []
-    cur: list[dict] = []
-    cur_chars = 0
-    for u in uncached:
-        if cur and cur_chars + len(u["_text"]) > _SEGMENT_MAX_CHARS:
-            segments.append(cur)
-            cur, cur_chars = [], 0
-        cur.append(u)
-        cur_chars += len(u["_text"])
-    if cur:
-        segments.append(cur)
+    work_items = []
+    for segment in segments:
+        ids = [bid for u in segment for bid in u["block_ids"]]
+        context = _reference_context(positions, headings, prose, ids, paper_title)
+        identity = json.dumps([abstract[:800], context, [u["_text"] for u in segment]], ensure_ascii=False)
+        context_profile = {**profile, "paper_translation": PAPER_TRANSLATION_REVISION,
+                           "context_sha256": hashlib.sha256(identity.encode("utf-8")).hexdigest()}
+        uncached = [u for u in segment if prepare(u, context_profile)]
+        if uncached:
+            work_items.append((uncached, context))
 
     fatal = threading.Event()
     fatal_reason = []
-    def call(messages):
+    def call(messages, *, recovery=False):
         if fatal.is_set():
             raise ValueError(fatal_reason[0])
         try:
-            return http_post(base_url, api_key, model, messages, temperature=temperature)
+            # An extra repair round is one request, not another full set of transport retries.
+            params = {**options, "connection_attempts": 1} if recovery and http_post is http_chat else options
+            return http_post(base_url, api_key, model, translation_messages(messages, custom_prompt), **params)
         except ValueError as exc:
             if re.search(r"LLM HTTP (401|403|404)\b", str(exc)):
                 fatal_reason.append(str(exc))
                 fatal.set()
+            elif re.search(r"LLM HTTP 413|context[_ ]length|context window|maximum context|too many tokens",
+                           str(exc), re.I):
+                raise _RecoverableError(str(exc), compact=True) from exc
             raise
 
-    def work(seg):
+    def excerpt(bid, source, *, recovery=False, compact=False):
+        body, equations = _placeholderize(source)
+        reference = _reference_context(positions, headings, prose, [bid], paper_title)
+        instructions = (f"Translate this excerpt into {lang_to}. Return only its translation. "
+                        f"Keep [[EQn]] placeholders exactly.\n{_writing_guidance(lang_to)}")
+        if not compact:
+            instructions += f"\n【论文背景】{abstract[:800]}\n【参考上下文】\n{reference}"
+        if recovery:
+            instructions += "\n仅输出当前单段译文，不要附加编号、说明或其他段落。"
+            if equations:
+                instructions += "\n以下标记各保留一次，不要展开为公式或添加定界符：" + " ".join(equations)
+        answer = call([{"role": "system", "content": instructions},
+                       {"role": "user", "content": body}], recovery=recovery)
+        answer = re.sub(r"^\[ID:0\]\s*", "", _normalize_tokens(answer.strip()))
+        if not _valid_piece(answer, body):
+            raise _RecoverableError("模型返回的段落标记或公式占位符与原文不符")
+        return _restore_placeholders(answer, equations)
+
+    def persist(u, partial):
+        values = [partial[bid].get("text") for bid in u["block_ids"]]
+        if all(values):
+            cache.put(u["_key"], values if len(values) > 1 else values[0])
+        else:
+            for key, value in zip(u["_individual_keys"], values):
+                if value:
+                    cache.put(key, value)
+
+    def failure(exc, bid, retry):
+        if isinstance(exc, _RecoverableError):
+            retry[bid] = exc
+        elif isinstance(exc, (ConnectionError, TimeoutError, http.client.IncompleteRead, json.JSONDecodeError)):
+            retry[bid] = _RecoverableError(str(exc), delay=1)
+        return {"error": str(exc)}
+
+    def work(item):
+        seg, context = item
         batch_units = []
-        partial = {}
+        partial, retry = {}, {}
         for u in seg:
-            keys = [cache_key(pdf_hash, source, model, lang_to, base_url, temperature=temperature)
-                    for source in u["texts"]]
-            u["_individual_keys"] = keys
-            for j, key in enumerate(keys):
+            for j, key in enumerate(u["_individual_keys"]):
                 hit = cache.get(key)
                 if isinstance(hit, str) and hit.strip():
                     partial[u["block_ids"][j]] = {"text":hit, "cached":True}
             if not any(bid in partial for bid in u["block_ids"]):
                 batch_units.append(u)
-        parsed, batch_error = {}, ""
+        parsed, batch_error = {}, None
         if batch_units:
             try:
-                raw = call([{"role":"user", "content":build_batch_prompt(batch_units, abstract, lang_to)}])
+                raw = call([{"role":"user", "content":build_batch_prompt(batch_units, abstract, lang_to, context=context)}])
                 parsed = parse_batch_output(raw, len(batch_units))
             except (OSError, ValueError, RuntimeError) as exc:
-                batch_error = str(exc)
+                batch_error = exc
         for index, u in enumerate(batch_units):
             value = parsed.get(index, "")
             if not value:
@@ -532,42 +864,53 @@ def translate_batch(
             pieces = split_unit_output(value, len(u["texts"]))
             inputs = split_unit_output(u["_body"], len(u["texts"]))
             for j, output in pieces.items():
-                markers = r"\[\[EQ\d+\]\]"
-                if (output and sorted(re.findall(markers, output)) == sorted(re.findall(markers, inputs[j]))
-                        and not re.search(r"\[\[(?:B\d+)\]\]|\[ID:\d+\]", output)):
+                if _valid_piece(output, inputs[j]):
                     partial[u["block_ids"][j]] = {"text":_restore_placeholders(output, u["_ph"]), "cached":False}
         for u in seg:
             for j, bid in enumerate(u["block_ids"]):
                 if bid not in partial:
-                    if batch_error and not re.search(
-                            r"LLM HTTP 413|context[_ ]length|context window|maximum context|too many tokens|长度限制",
-                            batch_error, re.I):
-                        partial[bid] = {"error":batch_error}
+                    if batch_error and not (isinstance(batch_error, _RecoverableError) and batch_error.compact):
+                        partial[bid] = failure(batch_error, bid, retry)
                         continue
-                    # A one-block request has no positional ambiguity even if the model ignores numbering.
-                    body, equations = _placeholderize(u["texts"][j])
                     try:
-                        answer = call([{"role":"system","content":f"Translate this excerpt into {lang_to}. Return only its translation. Keep [[EQn]] placeholders exactly."},
-                                       {"role":"user","content":body}]).strip()
-                        answer = re.sub(r"^\[ID:0\]\s*", "", answer)
-                        if (not answer or re.search(r"\[\[B\d+\]\]|\[ID:\d+\]", answer) or
-                                sorted(re.findall(r"\[\[EQ\d+\]\]", answer)) != sorted(equations)):
-                            raise ValueError("模型返回的段落标记或公式占位符与原文不符")
-                        partial[bid] = {"text":_restore_placeholders(answer, equations), "cached":False}
+                        text = excerpt(bid, u["texts"][j], compact=batch_error is not None)
+                        partial[bid] = {"text": text, "cached": False}
                     except (OSError, ValueError, RuntimeError) as exc:
-                        partial[bid] = {"error":str(exc)}
-            values = [partial[bid].get("text") for bid in u["block_ids"]]
-            if all(values):
-                cache.put(u["_key"], values if len(values) > 1 else values[0])
-            else:
-                for key, value in zip(u["_individual_keys"], values):
-                    if value:
-                        cache.put(key, value)
+                        partial[bid] = failure(exc, bid, retry)
+            persist(u, partial)
             for bid in u["block_ids"]:
                 partial[bid].update(unit=u["first_id"], blocks=[bid])
-        return partial
+        return partial, retry
 
-    with ThreadPoolExecutor(max_workers=max(1, min(concurrency, len(segments) or 1))) as pool:
-        for part in pool.map(work, segments):
+    pending = {}
+    with ThreadPoolExecutor(max_workers=max(1, min(concurrency, len(work_items) or 1))) as pool:
+        for part, retry in pool.map(work, work_items):
             results.update(part)
+            pending.update(retry)
+
+    # Let the parallel work and any rate limit burst finish first. Only retry
+    # isolated gaps, in document order. Keep the original unit/cache identity.
+    repairs = {bid: (u, text) for u in units for bid, text in zip(u["block_ids"], u["texts"])
+               if bid in pending}
+    for round_index, delay in enumerate((1, 3)):
+        if not pending or fatal.is_set() or reuse_legacy_cache:
+            break
+        time.sleep(max(delay, max(exc.delay for exc in pending.values())))
+        consecutive_errors = 0
+        for bid in list(pending)[:12]:
+            if fatal.is_set():
+                break
+            u, source = repairs[bid]
+            previous = pending.pop(bid)
+            try:
+                text = excerpt(bid, source, recovery=True, compact=previous.compact or round_index > 0)
+            except (OSError, ValueError, RuntimeError) as exc:
+                results[bid].update(failure(exc, bid, pending))
+                consecutive_errors += 1
+                if consecutive_errors >= 3 or getattr(exc, "delay", 0):
+                    break
+            else:
+                results[bid] = {"text": text, "cached": False, "unit": u["first_id"], "blocks": [bid]}
+                persist(u, results)
+                consecutive_errors = 0
     return {"results": results, "total_units": len(units)}

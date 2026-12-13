@@ -8,21 +8,30 @@
   const nearby = (text, start, end, prefix, suffix) =>
     (prefix && text.slice(Math.max(0,start-prefix.length),start) === prefix ? prefix.length : 0)
     + (suffix && text.slice(end,end+suffix.length) === suffix ? suffix.length : 0);
+  function pageNumbers(known, page, count) {
+    const pages = [...new Set(known.map(region => region.page))].sort((a, b) => a - b).slice(0, 3);
+    return pages.length ? pages : Number.isInteger(page) && page >= 1 && page <= count ? [page] : [];
+  }
   function uniqueMatch(candidates) {
     candidates.sort((a,b) => b.score - a.score);
     return candidates.length && candidates[0].score !== candidates[1]?.score ? candidates[0].match : null;
   }
+  const enoughEvidence = (wanted, hasRegion, score) =>
+    hasRegion ? wanted.length >= 4 || score > 0 : wanted.length >= 12 || score >= 8;
   PL.PDFSelection = {
-    async nativeMatch(context, source, known) {
+    async nativeMatch(context, source, known, pageHint) {
       const wanted = normalize(source.quote);
       if (!wanted || wanted.length > 12000) return null;
       const prefix = normalize(source.before).slice(-64), suffix = normalize(source.after).slice(0,64);
-      const pages = [...new Set(known.map(region => region.page))].sort((a,b) => a-b).slice(0,3);
+      const pages = pageNumbers(known, pageHint, context.pdf.numPages);
       const chars = [], refs = [], candidates = [];
       let text = "";
       for (const page of pages) {
-        const options = Components.utils.cloneInto({pageIndex: page - 1}, context.pdf);
-        const data = Components.utils.waiveXrays(await context.pdf.getPageData(options));
+        const options = {pageIndex: page - 1};
+        const wrapped = typeof Components === "undefined" ? options : Components.utils.cloneInto(options, context.pdf);
+        const value = await context.pdf.getPageData(wrapped);
+        const data = value && typeof Components !== "undefined" ? Components.utils.waiveXrays(value) : value;
+        if (!Array.isArray(data?.chars)) return null;
         const viewport = PL.SourceRegions.viewport(await context.pdf.getPage(page));
         for (const [offset, char] of data.chars.entries()) {
           const word = char.ignorable ? "" : normalize(char.c);
@@ -40,9 +49,9 @@
       };
       for (let start = text.indexOf(wanted); start >= 0; start = text.indexOf(wanted, start+1)) {
         const end = start + wanted.length, first = refs[start], last = refs[end-1];
-        if (!isNear(chars[first]) || !isNear(chars[last])) continue;
+        if (known.length && (!isNear(chars[first]) || !isNear(chars[last]))) continue;
         const score = nearby(text, start, end, prefix, suffix);
-        if (wanted.length < 4 && !score) continue;
+        if (!enoughEvidence(wanted, known.length > 0, score)) continue;
         candidates.push({match: [first, last], score});
       }
       const bounds = uniqueMatch(candidates);
@@ -69,7 +78,7 @@
     async resolve(context, data, known, { strict = false } = {}) {
       const wanted = normalize(data.selectionText);
       if (wanted.length < (strict ? 1 : 4) || wanted.length > 12000) return null;
-      const numbers = [...new Set(known.map(region => region.page))].sort((a,b)=>a-b).slice(0,3);
+      const numbers = pageNumbers(known, Number(data.page), context.pdf.numPages);
       let text = "";
       const items = [], pageStarts = new Map(), candidates = [];
       for (const number of numbers) {
@@ -82,8 +91,7 @@
       for (let start = text.indexOf(wanted); start >= 0; start = text.indexOf(wanted,start+1)) {
         const end = start + wanted.length;
         const matched = items.filter(item => item.end > start && item.start < end);
-        if (!matched.length || !known.some(region => inside(region, matched[0].page, matched[0].bbox))) continue;
-        if (strict && !known.some(region => inside(region, matched.at(-1).page, matched.at(-1).bbox))) continue;
+        if (!matched.length) continue;
         const regions = matched.map(item => {
           const box = item.bbox.slice(), width = box[2]-box[0], length = item.end-item.start;
           // Text-layer DOM ranges below refine these PDF text-item estimates.
@@ -91,13 +99,39 @@
           box[0] += width*Math.max(0,(start-item.start)/length);
           return {page: item.page, bbox: box};
         });
+        const first = regions[0], last = regions.at(-1);
+        if (known.length && !known.some(region => inside(region, first.page, first.bbox))) continue;
+        if (strict && known.length && !known.some(region => inside(region, last.page, last.bbox))) continue;
         const match = {regions, text: data.selectionText, offset: start - pageStarts.get(matched[0].page)};
         if (!strict) return match;
         const score = nearby(text, start, end, prefix, suffix);
-        if (wanted.length < 4 && !score) continue;
+        if (!enoughEvidence(wanted, known.length > 0, score)) continue;
         candidates.push({match, score});
       }
       return uniqueMatch(candidates);
+    },
+    async resolveSelection(context, data, known) {
+      const match = await this.resolve(context, data, known, {strict: true});
+      return match || (known.length ? this.resolve(context, data, [], {strict: true}) : null);
+    },
+    async annotationMatch(context, source, known, pageHint) {
+      if (typeof context.pdf.getPageData === "function") {
+        try {
+          const native = await this.nativeMatch(context, source, known, pageHint);
+          if (native?.rects.size) return native;
+        } catch (error) { Zotero.logError(error); }
+      }
+      const match = await this.resolveSelection(context, {
+        page: pageHint, selectionText: source.quote, before: source.before, after: source.after,
+      }, known);
+      if (!match) return null;
+      const rects = new Map();
+      for (const page of new Set(match.regions.map(region => region.page))) {
+        const values = await PL.PDFRegions.rects(context, page, match.regions, {canonical: true});
+        if (!values.length) return null;
+        rects.set(page, values);
+      }
+      return {rects, offset: match.offset};
     },
     refine(context, text, known) {
       const wanted = normalize(text), results = [];

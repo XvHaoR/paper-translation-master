@@ -31,8 +31,8 @@
 .workbench h1 { font-size: 22px; line-height: 1.25; letter-spacing: -.02em; font-weight: 650; }
 .workbench h2 { font-size: 16px; line-height: 1.4; font-weight: 650; }
 .workbench h3 { font-size: 14px; }
-.workbench button, .workbench select, .workbench input { font: inherit; color: inherit; }
-.workbench button, .workbench select, .workbench input:not([type=checkbox]) {
+.workbench button, .workbench select, .workbench input, .workbench textarea { font: inherit; color: inherit; }
+.workbench button, .workbench select, .workbench input:not([type=checkbox]), .workbench textarea {
   min-height: 32px; border: 1px solid var(--pl-line); border-radius: 7px; background: var(--pl-surface); padding: 4px 10px;
 }
 .workbench button { cursor: pointer; line-height: 1.35; white-space: nowrap; }
@@ -55,7 +55,8 @@
 .form-section > * + *, .details-body > * + * { margin-top: 11px; }
 .form-section > .hint, .details-body > .hint { margin-top: 5px; }
 .field { display: grid; grid-template-columns: 114px minmax(0,1fr); align-items: center; gap: 10px; }
-.field > input:not([type=checkbox]):not([type=color]), .field > select { width: 100%; min-width: 0; }
+.field > input:not([type=checkbox]):not([type=color]), .field > select, .field > textarea { width: 100%; min-width: 0; }
+.field > textarea { resize: vertical; }
 .field .row input:not([type=color]):not([type=checkbox]) { flex: 1; min-width: 0; }
 .checkline, .row, .dialog-footer, .filters, .selection-line, .pager { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .checkline { gap: 8px; }

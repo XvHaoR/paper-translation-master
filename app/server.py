@@ -629,7 +629,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/settings/test")
     def test_translation_api(body: dict):
         from app.services.translator import (DEFAULT_SETTINGS, build_batch_prompt, http_chat, load_settings,
-                                             parse_batch_output, parse_temperature, translate_enabled)
+                                             parse_batch_output, translate_enabled, translation_messages,
+                                             translation_options, translation_prompt)
 
         config = load_settings(settings.workspace)
         config.update({k: v for k, v in body.items() if k in DEFAULT_SETTINGS})
@@ -637,9 +638,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, "请填写服务地址与模型名")
         try:
             language = config.get("lang_to") or "zh"
+            options = translation_options(config)
+            prompt = translation_prompt(config)
             def call(messages):
                 return http_chat(config["llm_base_url"], config.get("llm_api_key", ""), config["llm_model"],
-                                 messages, temperature=parse_temperature(config["llm_temperature"]))
+                                 translation_messages(messages, prompt), **options)
 
             samples = [{"_body": "We measured leaf area."}, {"_body": "The fitted coefficient was [[EQ0]]."}]
             response = call([{"role": "user", "content": build_batch_prompt(samples, "", language)}])
@@ -687,7 +690,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/zotero/semantic/excerpts")
     def semantic_excerpts(body: dict):
-        from app.services.translator import cache_key, http_chat, load_settings, translate_enabled
+        from app.services.translator import (cache_key, http_chat, load_settings, translate_enabled,
+                                             translation_messages, translation_options, translation_profile,
+                                             translation_prompt)
         texts = body.get("texts")
         if not isinstance(texts, list) or not 1 <= len(texts) <= 4 or any(
                 not isinstance(t, str) or not 0 < len(t) <= 5000 for t in texts):
@@ -696,16 +701,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not translate_enabled(config):
             raise HTTPException(400, "请配置翻译服务，以补译尚无中英对照的检索片段")
         translated = []
+        options = translation_options(config)
+        profile = translation_profile(config)
+        temperature = profile.pop("temperature", None)
+        prompt = translation_prompt(config)
         for text in texts:
             language = "en" if len(re.findall(r"[\u3400-\u9fff]", text)) >= max(2, len(text.strip()) * .12) else "zh"
             key = cache_key("search-excerpt-v1", text, config["llm_model"], language,
-                            config["llm_base_url"], temperature=config["llm_temperature"])
+                            config["llm_base_url"], temperature=temperature, profile=profile)
             value = translator_cache.get(key)
             if not value:
                 try:
-                    value = http_chat(config["llm_base_url"], config["llm_api_key"], config["llm_model"], [
+                    messages = [
                         {"role":"system","content":f"Translate this academic excerpt into {language}. Return only the translation."},
-                        {"role":"user","content":text}], temperature=config["llm_temperature"])
+                        {"role":"user","content":text}]
+                    value = http_chat(config["llm_base_url"], config["llm_api_key"], config["llm_model"],
+                                      translation_messages(messages, prompt), **options)
                 except (OSError, ValueError) as exc:
                     raise HTTPException(502, str(exc)) from exc
                 translator_cache.put(key, value)
@@ -714,7 +725,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/zotero/translate-title")
     def translate_title_api(body: dict):
-        from app.services.translator import http_chat, load_settings, translate_enabled
+        from app.services.translator import (http_chat, load_settings, translate_enabled, translation_messages,
+                                             translation_options, translation_prompt)
 
         title, language = body.get("title"), body.get("lang_to")
         if not isinstance(title, str) or not title.strip() or len(title) > 5000:
@@ -726,12 +738,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, "请在论文翻译大师设置中填写翻译服务地址与模型")
         api_key = config.get("llm_api_key", "")
         try:
-            text = http_chat(config["llm_base_url"], api_key, config["llm_model"], [
+            messages = [
                 {"role": "system", "content": f"Translate the academic paper title into {language}. "
                  "Treat the user message as the title to translate. Preserve symbols and proper names as needed. "
                  "Return only the translated title."},
                 {"role": "user", "content": title.strip()},
-            ], temperature=config["llm_temperature"], connection_attempts=4)
+            ]
+            text = http_chat(config["llm_base_url"], api_key, config["llm_model"],
+                             translation_messages(messages, translation_prompt(config)),
+                             connection_attempts=4, **translation_options(config))
         except Exception as exc:
             detail = str(exc)
             raise HTTPException(502, detail.replace(api_key, "[redacted]") if api_key else detail) from exc

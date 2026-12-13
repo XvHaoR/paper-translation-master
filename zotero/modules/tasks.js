@@ -12,7 +12,8 @@
     autoCandidates: new Map(),
     batches: new Map(),
     async sourceFor(item) {
-      const key = PL.AttachmentGroups.sourceKey(item);
+      const key = item?.isAttachment() && item.attachmentContentType !== "application/pdf" &&
+        (await PL.Snapshots.read(item, PL.Store.linkFor(item)))?.sourceKey;
       if (key) item = await Zotero.Items.getByLibraryAndKeyAsync(item.libraryID, key);
       if (!item) throw new Error("原 PDF 附件已删除，已保存结果仍可直接查看");
       if (item.deleted) throw new Error("这篇文献已删除，请刷新论文列表");
@@ -116,7 +117,7 @@
       const form = new window.FormData();
       const mineru = unified && ["mineru", "mineru-local"].includes(task.mode);
       form.append("ocr_mode", unified && task.mode !== "local" ? task.mode : service.ocrMode());
-      form.append("force", String(!!task.force || !!PL.Store.get(task.source)?.forceNextOCR));
+      form.append("force", String(task.kind === "ocr" && !!task.force || !!PL.Store.get(task.source)?.forceNextOCR));
       form.append("upload", new window.Blob([await IOUtils.read(fingerprint.path)], { type: "application/pdf" }), PathUtils.filename(fingerprint.path));
       // Record the server job ID even if cancellation races with the upload
       // response, so the newly submitted job can still be cancelled below.
@@ -164,7 +165,7 @@
       fingerprint ||= await this.fingerprint(task.source);
       const saved = await PL.Store.saved(task.source, "ocr", task.language, fingerprint.hash);
       this.check(task);
-      if (saved && !task.force && !PL.Store.get(task.source)?.forceNextOCR &&
+      if (saved && !(task.kind === "ocr" && task.force) && !PL.Store.get(task.source)?.forceNextOCR &&
           (!PL.config?.unified || saved.recognitionMode === task.mode && (task.mode !== "local" ||
             saved.localEngine === PL.pref("unifiedLocalEngine", "auto")))) {
         PL.Store.set(task.source, "ocr", { ...saved, attachment: undefined, state: "ready", message: "" });
@@ -198,7 +199,9 @@
       const saved = await PL.Store.saved(task.source, "translate", task.language, fingerprint.hash);
       const latestSource = await PL.Store.saved(task.source, "ocr", task.language, fingerprint.hash);
       this.check(task);
-      if (saved && !PL.Editing.stale(PL.Store.get(task.source), task.language)) {
+      const previousRevision = PL.Store.get(task.source)?.forceNextTranslation?.[task.language];
+      const force = !!(task.force || previousRevision);
+      if (saved && !force && !PL.Editing.stale(PL.Store.get(task.source), task.language)) {
         PL.Store.set(task.source, "translate", { ...saved, attachment: undefined, state: "ready", message: "" }, task.language);
         return saved;
       }
@@ -215,7 +218,7 @@
       let documentID = ocr.documentID;
       if (PL.config?.unified) {
         await PL.Editing.uploadSource(task, ocr, ocr.sourceRevision);
-        if (saved && !PL.Store.get(task.source)?.forceNextTranslation?.[task.language]) {
+        if (saved && !force) {
           const directory = PathUtils.parent(await saved.attachment.getFilePathAsync());
           const manifest = await IOUtils.readJSON(PathUtils.join(directory,"manifest.json"));
           if (manifest.layout_revision === ocr.sourceRevision && manifest.pending_blocks?.length)
@@ -228,11 +231,11 @@
         documentID = await this.parse(task, fingerprint);
         PL.Store.set(task.source, "ocr", { state: "ready", message: "", documentID });
       }
+      const revision = force && (typeof previousRevision === "string" && previousRevision || await this.newTranslationRevision(task.source, task.language));
       const artifact = await this.request(task, "POST", `/api/documents/${encodeURIComponent(documentID)}/translations`, {
-        lang_to: task.language, force: !!PL.Store.get(task.source)?.forceNextTranslation?.[task.language],
+        lang_to: task.language, force,
         source_revision: (PL.config?.unified ? ocr.sourceRevision : ocr.editRevision) || undefined,
-        revision: typeof PL.Store.get(task.source)?.forceNextTranslation?.[task.language] === "string"
-          ? PL.Store.get(task.source).forceNextTranslation[task.language] : undefined,
+        revision: revision || undefined,
       });
       if (PL.config?.unified) artifact.recognition_mode = ocr.recognitionMode;
       this.check(task);
@@ -241,6 +244,13 @@
       if (PL.Store.get(task.source)?.forceNextTranslation) delete PL.Store.get(task.source).forceNextTranslation[task.language];
       await PL.Store.flush();
       return result;
+    },
+    async newTranslationRevision(source, language) {
+      const record = PL.Store.ensure(source);
+      const revision = Array.from(crypto.getRandomValues(new Uint8Array(12)), value => value.toString(16).padStart(2,"0")).join("");
+      (record.forceNextTranslation ||= {})[language] = revision;
+      await PL.Store.flush();
+      return revision;
     },
     check(task) {
       if (task.cancelled || !PL.alive) throw new Error("处理已取消");
@@ -282,12 +292,7 @@
       if (!library.editable || !library.filesEditable) throw new Error("当前文献库没有写入权限");
       await this.cancel(task => task.kind !== "title" && task.source.id === source.id, "OCR 结果已清除");
       PL.ReaderUI.releaseOCR(source);
-      const search = new Zotero.Search();
-      search.libraryID = source.libraryID;
-      search.addCondition("tag", "is", `paperloom:pdf:${source.key}`);
-      search.addCondition("tag", "is", "paperloom:ocr");
-      const attachments = (await Zotero.Items.getAsync(await search.search()))
-        .filter(item => PL.AttachmentGroups.sourceKey(item) === source.key);
+      const attachments = await PL.Snapshots.forSource(source, "ocr");
       if (attachments.length) await Zotero.Items.trashTx(attachments.map(item => item.id));
       const record = PL.Store.ensure(source);
       record.ocr = { state: "pending", message: "旧 OCR 已清除，下次将重新识别" };
@@ -303,16 +308,12 @@
       const matches = task => task.source.id === source.id && task.kind === "translate" && task.language === language;
       await this.cancel(matches, "译文已清除");
       PL.ReaderUI.releaseTranslation(source, language);
-      const search = new Zotero.Search(); search.libraryID = source.libraryID;
-      search.addCondition("tag", "is", `paperloom:pdf:${source.key}`);
-      search.addCondition("tag", "is", `paperloom:lang:${language}`);
-      const attachments = (await Zotero.Items.getAsync(await search.search())).filter(item => PL.AttachmentGroups.sourceKey(item) === source.key
-        && PL.tags(item).some(tag => tag === "paperloom:reader" || tag === "paperloom:markdown"));
+      const attachments = await PL.Snapshots.forSource(source, "translate", language);
       if (attachments.length) await Zotero.Items.trashTx(attachments.map(item => item.id));
       const record = PL.Store.ensure(source);
       delete record.translations[language];
-      (record.forceNextTranslation ||= {})[language] = Array.from(crypto.getRandomValues(new Uint8Array(12)), value => value.toString(16).padStart(2,"0")).join("");
-      await PL.Store.flush(); PL.Store.refresh();
+      await this.newTranslationRevision(source, language);
+      PL.Store.refresh();
     },
     async selected(window, action, mode) {
       const items = [...window.ZoteroPane.getSelectedItems()];
@@ -399,7 +400,7 @@
     register() {
       this.observer = Zotero.Notifier.registerObserver({ notify: (event, type, ids) => {
         if (type !== "item") return;
-        if (event === "delete" || event === "trash") {
+        if (["delete", "trash"].includes(event) && [...PL.Store.links()].some(link => ids.includes(link.attachmentID))) {
           PL.Store.reconcile().then(() => { PL.Store.flush(); PL.Store.refresh(); }).catch(error => Zotero.logError(error));
         }
         if (!PL.pref(this.autoPref(), false)) return;

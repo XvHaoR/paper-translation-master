@@ -12,6 +12,24 @@ body { margin: 12px auto; padding: 0 18px; line-height: 1.6; }
 .pl-source + .pl-target { padding-top: 6px; }
 .pl-block-tools { top: -12px; font-size: 11px; gap: 4px; }
 .pl-block-tools button { font: inherit; padding: 1px 4px; }
+/* Keep copy controls out of the MathJax viewport, including on older snapshots
+   that positioned the button below the formula inside an overflow:auto box. */
+.math-display[data-latex] {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px;
+  align-items:center; overflow:visible; min-width:0; overflow-wrap:anywhere;
+}
+.math-display[data-latex] > mjx-container[display="true"] {
+  min-width:0!important; max-width:100%; overflow-x:auto; overflow-y:hidden;
+  padding:.32em .12em; margin:0!important; box-sizing:border-box;
+}
+.math-display[data-latex] > .pl-math-copy {
+  grid-column:2; grid-row:1; position:static; opacity:1; align-self:center; z-index:auto;
+  min-inline-size:6.7em; white-space:nowrap;
+  padding:3px 6px; border:1px solid var(--paper-line,#8885); border-radius:5px;
+  background:var(--paper-panel,Canvas); color:var(--paper-muted,CanvasText); font:11px/1.45 system-ui,sans-serif;
+}
+.math-display[data-latex] > .pl-math-copy:is(:hover,:focus-visible) { color:CanvasText; border-color:currentColor; }
+@media print { .pl-math-copy { display:none!important; } }
 /* Types are visible on selection without changing normal paragraph spacing. */
 .pl-role{display:none;position:absolute;left:4px;top:-11px;font:10px system-ui;background:Canvas;color:#52709b;padding:0 3px;z-index:2}
 .pl-block:hover>.pl-role,.pl-block.selected>.pl-role,body.pl-editing .pl-role{display:block}

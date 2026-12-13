@@ -57,8 +57,10 @@
       const toolbar = html("div"); toolbar.className = "paperloom-pane-toolbar";
       toolbar.setAttribute("role","group"); toolbar.setAttribute("aria-label",PL.t("阅读工具"));
       const primary = html("div"); primary.className = "paperloom-reader-actions";
+      const views = html("div"); views.className = "paperloom-reader-actions paperloom-views";
+      const comparison = html("div"); comparison.className = "paperloom-reader-actions";
       const tools = html("div"); tools.className = "paperloom-toolbar-tools";
-      toolbar.append(primary,tools); shell.append(toolbar);
+      toolbar.append(primary,views,comparison,tools); shell.append(toolbar);
       const heading = html("div"); heading.className = "paperloom-pane-status";
       heading.setAttribute("role","status"); heading.hidden = true;
       const makeButton = (parent, label, action, key) => {
@@ -95,6 +97,8 @@
         });
         return panel;
       };
+      const find = makeButton(tools,PL.t("查找"),() => state.find.open(),"find");
+      state.find = PL.ReaderFindBar.create(state, shell, find, html, closeMenus);
       const font = popover(PL.t("字号"),"font-menu"), exports = popover(PL.t("导出"),"export-menu"), more = popover(PL.t("更多"),"more-menu");
       const fontRow = html("div"); fontRow.className = "paperloom-font-controls"; font.append(fontRow);
       const smaller = makeButton(fontRow,"A−",() => PL.ReaderUI.setFont(PL.ReaderUI.fontSize()-1),"font-smaller");
@@ -109,12 +113,27 @@
       const larger = makeButton(fontRow,"A+",() => PL.ReaderUI.setFont(PL.ReaderUI.fontSize()+1),"font-larger");
       larger.setAttribute("aria-label",PL.t("放大字号"));
       makeButton(font,PL.t("恢复 17 px"),() => PL.ReaderUI.setFont(17),"font-reset");
+      if (PL.config?.unified) {
+        const scheme = html("select"); scheme.setAttribute("aria-label",PL.t("当前论文的识别方案"));
+        scheme.title = PL.t("当前论文的识别方案");
+        PL.Recognition.populate(scheme);
+        scheme.value = PL.Recognition.defaultMode(); state.recognitionSelect = scheme; primary.append(scheme);
+      }
       makeButton(primary,PL.t("识别 / 重试"),() => PL.ReaderUI.process(reader,"ocr",state.recognitionSelect?.value),"ocr");
-      const translate = () => PL.ReaderUI.process(reader,"translate");
-      makeButton(primary,PL.t("翻译"),translate,"translate");
-      makeButton(primary,PL.t("逐段双语"),() => PL.ReaderUI.translationMode(reader,"bilingual"),"bilingual");
-      makeButton(primary,PL.t("仅译文"),() => PL.ReaderUI.translationMode(reader,"translation"),"translation-only");
-      makeButton(primary,PL.t("联动滚动"),() => PL.ReaderUI.toggleScrollSync(),"sync-scroll");
+      makeButton(primary,PL.t("翻译"),() => PL.ReaderUI.process(reader,"translate",state.recognitionSelect?.value),"translate");
+      makeButton(primary,PL.t("编辑解析原文"),() => PL.Editing.open(reader),"edit-ocr");
+      makeButton(views,PL.t("解析原文"),() => PL.ReaderUI.load(reader,"ocr"),"show-ocr");
+      const showTranslation = async mode => {
+        // View changes must never queue recognition, translation or title requests.
+        const selection = state.loadRequest;
+        await PL.ReaderUI.translationMode(reader,mode);
+        if (state.loadRequest === selection && (state.kind !== "translate" || !state.saved))
+          await PL.ReaderUI.load(reader,"translate");
+      };
+      makeButton(views,PL.t("逐段双语"),() => showTranslation("bilingual"),"bilingual");
+      makeButton(views,PL.t("仅译文"),() => showTranslation("translation"),"translation-only");
+      makeButton(comparison,PL.t("段落高亮"),() => PL.ReaderUI.toggleCompare(reader),"block-compare");
+      makeButton(comparison,PL.t("联动滚动"),() => PL.ReaderUI.toggleScrollSync(),"sync-scroll");
       makeButton(exports,PL.t("导出 HTML"),() => PL.Artifacts.exportHTML(reader._window,state),"export-html");
       makeButton(exports,PL.t("导出 Markdown"),async () => {
         if (!state.saved) throw new Error(PL.t("请先打开已保存的内容"));
@@ -126,20 +145,17 @@
         if (!items?.length) throw new Error(PL.t("当前文献没有可导出的表格"));
         return PL.Artifacts.exportTables(reader._window,items);
       },"export-tables");
-      makeButton(more,PL.t("查看解析原文"),() => PL.ReaderUI.load(reader,"ocr"),"show-ocr");
       makeButton(more,PL.t("查看已保存译文"),() => PL.ReaderUI.load(reader,"translate"),"show-translation");
-      makeButton(more,PL.t("段落高亮"),() => PL.ReaderUI.toggleCompare(reader),"block-compare");
-      more.append(html("hr"));
       if (PL.config?.unified) {
-        const scheme = html("select"); scheme.setAttribute("aria-label",PL.t("当前论文的识别方案"));
-        scheme.title = PL.t("当前论文的识别方案");
-        PL.Recognition.populate(scheme);
-        scheme.value = PL.Recognition.defaultMode(); state.recognitionSelect = scheme; more.append(scheme);
-        makeButton(more,PL.t("重新识别"),() => PL.ReaderUI.process(reader,"force-ocr",scheme.value),"force-ocr");
+        makeButton(more,PL.t("重新识别"),() => PL.ReaderUI.process(reader,"force-ocr",state.recognitionSelect.value),"force-ocr");
       }
-      makeButton(more,PL.t("更新译文"),translate,"update-translation");
-      makeButton(more,PL.t("编辑解析原文"),() => PL.Editing.open(reader),"edit-ocr");
+      makeButton(more,PL.t("更新译文"),() => {
+        const record = PL.Store.get(Zotero.Items.get(reader.itemID));
+        const hasTranslation = record?.translations?.[PL.language()]?.attachmentID;
+        return PL.ReaderUI.process(reader, hasTranslation && !PL.Editing.stale(record) ? "force-translate" : "translate");
+      },"update-translation");
       makeButton(more,PL.t("插件设置…"),() => PL.UI.settings(reader._window),"settings");
+      more.append(html("hr"));
       makeButton(more,PL.t("清除解析结果…"),() => PL.Tasks.clearOCR(Zotero.Items.get(reader.itemID)),"clear-ocr");
       makeButton(more,PL.t("删除当前译文…"),() => PL.Tasks.clearTranslation(Zotero.Items.get(reader.itemID)),"clear-translation");
       shell.addEventListener("keydown",event => {
@@ -188,40 +204,37 @@
       if (!active && state.saved && state.mode === "split" && state.usingOCRFallback)
         state.heading.textContent = PL.t("尚无译文，当前显示解析原文");
       if (!active && state.kind === "translate" && PL.Editing.stale(record)) state.heading.textContent = PL.t("解析原文已更新，可在「更多」中更新译文");
-      if (state.recognitionSelect) {
-        state.recognitionSelect.hidden = state.kind === "translate";
-        state.recognitionSelect.disabled = !!active;
-      }
+      if (state.recognitionSelect) state.recognitionSelect.disabled = !!active;
+      const hasOCR = !!record?.ocr?.attachmentID;
+      const hasTranslation = !!record?.translations?.[PL.language()]?.attachmentID;
+      const readingTranslation = state.kind === "translate" && !!state.saved;
+      const canCompare = state.mode === "split" && !!state.saved && !legacy;
+      if (!state.saved) state.find.close(false);
       state.heading.hidden=!state.heading.textContent;
       for (const button of state.pane.querySelectorAll("button[data-action]")) {
         const action = button.dataset.action;
-        if (["bilingual", "translation-only", "clear-translation"].includes(action)) {
-          button.hidden = state.kind !== "translate" && action !== "clear-translation";
-          if (action === "clear-translation") button.hidden = !record?.translations?.[PL.language()]?.attachmentID;
-          if (action === "bilingual" || action === "translation-only") button.setAttribute("aria-pressed", String(PL.ReaderPresentation.mode(state) === (action === "bilingual" ? "bilingual" : "translation")));
-        }
-        if (["ocr", "force-ocr", "clear-ocr", "translate"].includes(action)) button.hidden = state.kind === "translate" && (action !== "translate" || !!state.saved);
-        if (action === "update-translation") button.hidden = state.kind !== "translate" || !state.saved;
-        if (action === "edit-ocr") { button.hidden = state.kind !== "ocr"; button.title = PL.t("编辑 Markdown、调整类型、插入标题或删除图片；保存为新版本"); }
-        if (action === "show-ocr" || action === "show-translation") button.setAttribute("aria-pressed", String(state.kind === (action === "show-ocr" ? "ocr" : "translate")));
+        if (action === "bilingual" || action === "translation-only")
+          button.setAttribute("aria-pressed", String(readingTranslation && PL.ReaderPresentation.mode(state) === (action === "bilingual" ? "bilingual" : "translation")));
+        if (action === "edit-ocr") button.title = PL.t("编辑 Markdown、调整类型、插入标题或删除图片；保存为新版本");
+        if (action === "show-ocr") button.setAttribute("aria-pressed", String(!!state.saved && state.kind === "ocr"));
         if (action === "block-compare") {
           button.textContent = PL.t("段落高亮");
-          button.setAttribute("aria-pressed", String(!legacy && PL.pref("blockCompare", true)));
+          button.setAttribute("aria-pressed", String(canCompare && PL.pref("blockCompare", true)));
         }
         if (action === "sync-scroll") {
-          button.hidden = state.mode !== "split";
-          button.setAttribute("aria-pressed",String(PL.pref("syncScroll",false)));
+          button.setAttribute("aria-pressed",String(canCompare && PL.pref("syncScroll",false)));
           button.title=PL.t("在对照模式下同步 PDF 和 解析／译文的位置，开关会自动记住");
         }
         button.disabled = (["ocr", "force-ocr"].includes(action) && active)
           || (["translate", "update-translation"].includes(action) && (active?.kind === "translate" ||
               PL.Tasks.queue.some(task => task.kind === "translate" && task.source.id === source.id)))
-          || (legacy && ["bilingual", "translation-only", "block-compare"].includes(action))
-          || (action === "show-translation" && !record?.translations?.[PL.language()]?.attachmentID)
-          || (action === "show-ocr" && !record?.ocr?.attachmentID)
+          || (["bilingual", "translation-only"].includes(action) && (readingTranslation ? legacy : !hasTranslation))
+          || (["show-translation","clear-translation","update-translation"].includes(action) && !hasTranslation)
+          || (["show-ocr","clear-ocr","edit-ocr"].includes(action) && !hasOCR)
+          || (["edit-ocr","clear-ocr","clear-translation"].includes(action) && !!active)
+          || (action === "find" && !state.saved)
           || (["export", "export-html", "export-tables", "export-menu"].includes(action) && !state.saved)
-          || (action === "sync-scroll" && (state.mode !== "split" || !state.saved || legacy));
-        if (action === "edit-ocr") button.disabled = active || !state.saved;
+          || (["sync-scroll","block-compare"].includes(action) && !canCompare);
         if (["bilingual", "translation-only", "block-compare"].includes(action)) button.title = legacy
           ? (state.kind === "ocr" ? PL.t("旧版解析不含段落坐标，请点击「解析 / 重试」生成新结果") : PL.t("旧版译文不支持此功能，请删除译文后基于当前解析重新翻译"))
           : PL.t("切换显示与 PDF 段落对照，不重新识别或翻译");

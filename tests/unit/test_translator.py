@@ -268,12 +268,59 @@ def test_translate_batch_retry_then_error(tmp_path):
     assert fake.calls  # 至少重试过
 
 
-def test_targeted_retranslation_omits_unchanged_neighbor(tmp_path):
+def test_targeted_retranslation_uses_neighbor_only_as_reference(tmp_path):
     fake = _FakeLLM()
     result = translate_batch(_doc_dir(tmp_path, split_paragraphs=True), ["b2"], _settings(), _cache(tmp_path), fake, exact=True)
     assert set(result["results"]) == {"b2"}
     assert "$E=mc^2$" in result["results"]["b2"]["text"]
-    assert "The first half" not in str(fake.calls)
+    prompt = fake.calls[0]["messages"][-1]["content"]
+    assert "前文：The first half" in prompt
+    assert "[ID:0] into the second half" in prompt
+
+
+def test_cross_page_batches_keep_context_and_chinese_style_when_retried(tmp_path):
+    doc = _doc_dir(tmp_path)
+    path = doc / "document.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["document"]["title"] = "Canopy study"
+    data["blocks"] = [
+        {"id":"heading", "type":"heading", "page":1, "content":{"text":"Seasonal effects"}},
+        {"id":"first", "type":"paragraph", "page":1, "content":{"text":"Acclimation is measured here." + " A" * 850}},
+        {"id":"gap", "type":"figure", "page":1, "content":{"image_path":"figure.png"}},
+        {"id":"second", "type":"paragraph", "page":2, "content":{"text":"These effects persisted." + " B" * 850}},
+        {"id":"third", "type":"paragraph", "page":3, "content":{"text":"Follow-up observations." + " C" * 850}},
+    ]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    calls = []
+
+    def http(*args, **_options):
+        messages = args[3]
+        calls.append(messages)
+        if len(messages) > 1:
+            return "这些效应持续存在。"
+        if "[ID:0] These effects persisted." in messages[0]["content"]:
+            return ""
+        return "[ID:0] 译文"
+
+    settings = _settings()
+    cache = _cache(tmp_path)
+    wanted = ["first", "second", "third"]
+    result = translate_batch(doc, wanted, settings, cache, http)["results"]
+    assert set(result) == set(wanted)
+    assert result["second"]["text"] == "这些效应持续存在。"
+    for message in [next(call[0] for call in calls if "[ID:0] These effects" in call[-1]["content"]),
+                    next(call[0] for call in calls if len(call) > 1)]:
+        assert "当前章节：Seasonal effects" in message["content"]
+        assert "论文标题：Canopy study" in message["content"]
+        assert "前文： A" in message["content"]
+        assert "后文：Follow-up observations." in message["content"]
+        assert "按中文习惯调整主语、修饰语和从句的位置" in message["content"]
+    calls.clear()
+    assert all(item["cached"] for item in translate_batch(doc, wanted, settings, cache, http)["results"].values())
+    assert not calls
+    data["blocks"][1]["content"]["text"] += " Changed context."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert not translate_batch(doc, wanted, settings, cache, http)["results"]["second"]["cached"]
 
 
 def test_provider_rejects_temperature_and_then_temporarily_rate_limits(monkeypatch):
@@ -388,6 +435,55 @@ def test_http_chat_retries_connection_resets_but_stops_at_http_error(monkeypatch
     assert waits == [0.4, 0.8]
 
 
+def test_responses_stream_only_relay_and_full_endpoint(monkeypatch):
+    import io
+    import urllib.error
+
+    class Stream(io.BytesIO):
+        headers = {"Content-Type": "text/event-stream"}
+
+    payloads = []
+
+    def reply(request, *, timeout):
+        assert request.full_url == "https://relay.example/openai/v1/responses"
+        payloads.append(json.loads(request.data))
+        if not payloads[-1].get("stream"):
+            raise urllib.error.HTTPError(request.full_url, 400, "Bad request", {}, io.BytesIO(
+                b'{"detail":"Stream must be set to true"}'))
+        events = [
+            {"type": "response.output_item.done", "item": {
+                "type": "message", "content": [{"type": "output_text", "text": "Final translation"}],
+            }},
+            {"type": "response.completed", "response": {"status": "completed"}},
+        ]
+        return Stream(b"".join(b"data: " + json.dumps(event).encode() + b"\n\n" for event in events))
+
+    monkeypatch.setattr("app.services.translator._open_chat_request", reply)
+    result = http_chat("https://relay.example/openai/v1/responses", "", "model",
+                       [{"role": "user", "content": "Original"}])
+    assert result == "Final translation" and len(payloads) == 2
+    assert payloads[0]["instructions"] and payloads[0]["store"] is False
+
+
+def test_chat_removes_rejected_reasoning_parameter_and_think_tags(monkeypatch):
+    import io
+    import urllib.error
+
+    payloads = []
+
+    def reply(request, *, timeout):
+        payloads.append(json.loads(request.data))
+        if "thinking" in payloads[-1]:
+            raise urllib.error.HTTPError(request.full_url, 400, "Bad request", {}, io.BytesIO(
+                b'{"error":{"param":"thinking","message":"Unsupported parameter"}}'))
+        return io.BytesIO(b'{"choices":[{"message":{"content":"<think>Planning</think> final"}}]}')
+
+    monkeypatch.setattr("app.services.translator._open_chat_request", reply)
+    assert http_chat("https://relay.example/v1", "", "deepseek-flash", [], reasoning="none") == "final"
+    assert payloads[0]["thinking"] == {"type": "disabled"}
+    assert len(payloads) == 2 and "thinking" not in payloads[1]
+
+
 def test_windows_translation_refreshes_system_proxy_and_preserves_explicit_routes(monkeypatch):
     from urllib import request
     from app.services.translator import _open_chat_request
@@ -441,7 +537,8 @@ def test_split_unit_uses_actual_marker_ids():
     assert split_unit_output("[[B0]]first[[B8]]extra", 2) == {0: "first"}
 
 
-def test_incomplete_output_is_not_cached(tmp_path):
+def test_incomplete_output_is_not_cached(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.services.translator.time.sleep", lambda _: None)
     cache = _cache(tmp_path)
     doc = _doc_dir(tmp_path)
     translate_batch(doc, ["b1"], _settings(), cache, lambda *args, **kwargs: "[ID:0] partial")
@@ -449,3 +546,102 @@ def test_incomplete_output_is_not_cached(tmp_path):
     results = translate_batch(doc, ["b1"], _settings(), cache, fake)["results"]
     assert fake.calls
     assert results["b2"]["text"]
+
+
+def test_numbered_tokens_tolerate_fullwidth_but_do_not_change_science(tmp_path):
+    calls = []
+    def provider(*args, **kwargs):
+        calls.append(args[3])
+        return "【ID：０】 ［［ B０ ］］公式为［［ eq ０ ］］，温度为３℃。[[B1]]第二段。"
+    values = translate_batch(_doc_dir(tmp_path), ["b1", "b2"], _settings(), _cache(tmp_path), provider)["results"]
+    assert len(calls) == 1
+    assert values["b1"]["text"] == "公式为$E=mc^2$，温度为３℃。"
+    assert values["b2"]["text"] == "第二段。"
+
+
+def test_serial_repairs_only_retry_bad_blocks_and_do_not_poison_cache(tmp_path, monkeypatch):
+    waits, calls = [], []
+    monkeypatch.setattr("app.services.translator.time.sleep", waits.append)
+    replies = iter(["[ID:0] [[B0]]漏公式[[B1]]成功部分", "仍然漏公式", "[[EQ0]]重复[[EQ0]]", "公式[[EQ0]]"])
+    def provider(*args, **kwargs):
+        calls.append(args[3])
+        return next(replies)
+    doc = _doc_dir(tmp_path)
+    values = translate_batch(doc, ["b1", "b2"], _settings(), _cache(tmp_path), provider)["results"]
+    assert [values[b]["text"] for b in ("b1","b2")] == ["公式$E=mc^2$", "成功部分"]
+    assert waits == [1, 3]
+    assert all(req[-1]["content"] == "First sentence with [[EQ0]] inline." for req in calls[1:])
+    assert "后文：" in calls[2][0]["content"] and "后文：" not in calls[3][0]["content"]
+    cached = translate_batch(doc, ["b1", "b2"], _settings(), _cache(tmp_path), provider)["results"]
+    assert all(row["cached"] for row in cached.values())
+    assert len(calls) == 4
+
+
+def test_failed_repairs_preserve_partial_unit_across_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.services.translator.time.sleep", lambda _: None)
+    doc = _doc_dir(tmp_path)
+    outputs = iter(["[ID:0] [[B0]]错误[[B1]]不应重发", "", "漏公式", "错[[EQ9]]"])
+    result = translate_batch(doc, ["b1", "b2"], _settings(), _cache(tmp_path), lambda *a, **kw: next(outputs))
+    assert "error" in result["results"]["b1"]
+    calls = []
+    def recovered(*args, **kwargs):
+        calls.append(args[3][-1]["content"])
+        return "已补译[[EQ0]]"
+    values = translate_batch(doc, ["b1", "b2"], _settings(), _cache(tmp_path), recovered)["results"]
+    assert calls == ["First sentence with [[EQ0]] inline."]
+    assert values["b2"]["cached"] and values["b2"]["text"] == "不应重发"
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 422])
+def test_permanent_http_error_has_no_repair_round(tmp_path, monkeypatch, status):
+    import io
+    import urllib.error
+    calls, waits = [], []
+    def fail(request, *, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, status, "invalid", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr("app.services.translator.time.sleep", waits.append)
+    monkeypatch.setattr("app.services.translator._open_chat_request", fail)
+    values = translate_batch(_doc_dir(tmp_path), ["b1", "b2"], _settings(), _cache(tmp_path))["results"]
+    assert len(calls) == 1 and not waits
+    assert all(f"HTTP {status}" in row["error"] for row in values.values())
+
+
+def test_throttle_respects_retry_after_and_repairs_do_not_multiply_attempts(tmp_path, monkeypatch):
+    import io
+    import urllib.error
+    calls, waits = [], []
+    def provider(request, *, timeout):
+        calls.append(json.loads(request.data))
+        if len(calls) <= 4:
+            raise urllib.error.HTTPError(request.full_url, 429, "busy", {"Retry-After":"5"}, io.BytesIO(b"{}"))
+        return io.BytesIO(b'{"choices":[{"message":{"content":"ok"}}]}')
+    monkeypatch.setattr("app.services.translator.time.sleep", waits.append)
+    monkeypatch.setattr("app.services.translator._open_chat_request", provider)
+    values = translate_batch(_doc_dir(tmp_path), ["b2"], _settings(), _cache(tmp_path), exact=True)["results"]
+    assert len(calls) == 5 and waits == [5, 5, 5, 5]
+    assert values["b2"]["text"] == "ok"
+
+
+def test_empty_and_reasoning_only_responses_repair_after_cooldown(tmp_path, monkeypatch):
+    import io
+    waits = []
+    replies = iter([{"choices":[]}, {"choices":[{"message":{"content":"<think>thinking</think>"}}]},
+                    {"choices":[{"message":{"content":"第二段。"}}]}])
+    monkeypatch.setattr("app.services.translator.time.sleep", waits.append)
+    monkeypatch.setattr("app.services.translator._open_chat_request",
+                        lambda *a, **kw: io.BytesIO(json.dumps(next(replies)).encode()))
+    values = translate_batch(_doc_dir(tmp_path), ["b2"], _settings(), _cache(tmp_path), exact=True)["results"]
+    assert values["b2"]["text"] == "第二段。" and waits == [1, 3]
+
+
+def test_responses_refusal_does_not_retry(tmp_path, monkeypatch):
+    import io
+    calls = []
+    def refuse(request, *, timeout):
+        calls.append(request.full_url)
+        return io.BytesIO(b'{"status":"completed","output":[{"type":"message","content":[{"type":"refusal"}]}]}')
+    monkeypatch.setattr("app.services.translator._open_chat_request", refuse)
+    config = _settings(llm_base_url="https://mock/v1/responses")
+    values = translate_batch(_doc_dir(tmp_path), ["b2"], config, _cache(tmp_path), exact=True)["results"]
+    assert len(calls) == 1 and "拒绝" in values["b2"]["error"]

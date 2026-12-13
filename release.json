@@ -2,7 +2,7 @@
   "name": "论文翻译大师",
   "slug": "paper-translation-master",
   "runtimeDirectory": "PaperTranslationMasterUnified",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "localOnly": false,
   "semanticSearch": true,
   "minimumExportSchema": 13,
@@ -11,9 +11,11 @@
   "prerelease": false,
   "cpuInstaller": false,
   "changes": [
-    "Windows 和 Apple 芯片 macOS 的飞桨云端 OCR 升级到 PaddleOCR-VL 1.8。可沿用 AI Studio Access Token，使用云端时无需安装 OCR 模型。",
-    "PaddleOCR-VL 1.8 结果支持从 PDF 恢复被拆开的组图，图注各段保留原文定位。OCR 和译文导出使用同一套逻辑。",
-    "Windows 本地 OCR 适配 PaddleOCR-VL 1.8，支持原生 GPU 运行和可选的 WSL vLLM／FastDeploy 加速。本地引擎通过部署说明另行配置。"
+    "翻译时参考论文标题、摘要、当前章节和相邻段落。可以自定义术语与文风，设置模型思考模式，选择 Chat Completions 或 OpenAI Responses API。",
+    "遇到临时连接故障、空回复或公式标记缺失时，保留成功段落，最多再补译两轮。额外请求可能消耗接口额度。",
+    "在解析原文和译文中按 Ctrl+F 或 ⌘F 查找关键词。对照与解析视图共用工具栏，独立公式的复制 LaTeX 按钮始终可见。",
+    "改进外文高亮与 PDF 的定位。新快照使用附件元数据和 Zotero 原生关联，删除旧 paperloom: 标签后可恢复能唯一匹配的结果。",
+    "Windows 完整包使用更短的内部目录。请解压到固定的短路径，并同时更新运行环境和插件。"
   ],
   "unified": true,
   "cloudPreview": false

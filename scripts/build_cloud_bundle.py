@@ -101,10 +101,13 @@ print("Embedded runtime verified")
                    cwd=runtime, check=True, stdout=subprocess.DEVNULL)
     (output / "DEPENDENCIES.json").write_text(json.dumps(used, indent=2), encoding="utf-8")
     archive = output.parent / (output.name + ".zip")
+    # Explorer may prepend the archive name again when extracting. Keep the
+    # inner folder short even for deeply nested ONNX Runtime modules.
+    folder = f"PTM-{release['version']}" if unified else output.name
     with ZipFile(archive, "w", ZIP_DEFLATED) as bundle:
         for path in sorted(output.rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts:
-                bundle.write(path, output.name + "/" + path.relative_to(output).as_posix())
+                bundle.write(path, folder + "/" + path.relative_to(output).as_posix())
     print(archive, archive.stat().st_size)
 
 

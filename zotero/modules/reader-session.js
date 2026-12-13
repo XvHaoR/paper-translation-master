@@ -12,6 +12,11 @@
       const frame = state.frame, uri = state.uri;
       if (!frame?.browsingContext?.id) return;
       state.bridgeID = frame.browsingContext.id;
+      frame._paperloomFind = command => {
+        if (!PL.alive || !this.matches(state, frame) || state.pane?.hidden) return;
+        if (command === "open") state.find?.open();
+        if (command === "close") state.find?.close(false);
+      };
       frame._paperloomAction = data => {
         if (!PL.alive || state.frame !== frame || state.uri !== uri) throw new Error(PL.t("阅读窗口已更新，请重试"));
         return PL.ReaderUI.action(state, data);
@@ -26,7 +31,7 @@
     unbind(state) {
       PL.ReverseSelection.clear(state);
       PL.ScrollSync.unbind(state);
-      if (state.frame) { delete state.frame._paperloomAction; delete state.frame._paperloomOptions; }
+      if (state.frame) { delete state.frame._paperloomAction; delete state.frame._paperloomOptions; delete state.frame._paperloomFind; }
       state.bridgeID = null; state.bridgeGlobal = null; state.bridgePending = null;
       state.bridgeStatus = "closed"; state.bridgeError = "";
     },

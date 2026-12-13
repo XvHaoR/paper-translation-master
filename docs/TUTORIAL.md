@@ -1,12 +1,12 @@
 # 在 Zotero 里识别、翻译和找回论文
 
-[下载 0.8.5](https://github.com/XvHaoR/paper-translation-master/releases/tag/v0.8.5) · [English quick start](languages/en.md) · [其他语言介绍](../README.md)
+[下载 0.8.6](https://github.com/XvHaoR/paper-translation-master/releases/tag/v0.8.6) · [English quick start](languages/en.md) · [其他语言介绍](../README.md)
 
 本教程使用独立的 Zotero 演示文库。示例文档《Folding a Paper Envelope》以及配对的中文译文专为教程编写。截图来自 Windows 版 Zotero 10，Apple 芯片 Mac 使用同一套插件控件。
 
 ## 1. 安装并选择识别方案
 
-1. 退出 Zotero，解压适合电脑的完整 ZIP。Windows x64 运行 `Install.cmd`。Apple 芯片 Mac 在 macOS 14 或更新版本运行 `Install.command`。[Windows 下载](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-windows-x64-0.8.5.zip) · [macOS 下载](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.5/paper-translation-master-macos-arm64-0.8.5.zip)
+1. 退出 Zotero，解压适合电脑的完整 ZIP。Windows x64 运行 `Install.cmd`。Apple 芯片 Mac 在 macOS 14 或更新版本运行 `Install.command`。[Windows 下载](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.6/paper-translation-master-windows-x64-0.8.6.zip) · [macOS 下载](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.6/paper-translation-master-macos-arm64-0.8.6.zip)
 2. 打开 Zotero，在「工具 → 插件」（部分版本为「附加组件」）的齿轮菜单中选「从文件安装」，选择刚解压的 XPI，再重启 Zotero。升级也需运行新版安装脚本。
 3. 打开「工具 → 论文翻译大师 → 设置」。PDF 中可以划选文字时，先用「直接解析 PDF」。扫描件可选已部署的本地 OCR、飞桨、MinerU 官方云端或自己的 MinerU 服务。选好默认方案和目标语言后点「保存设置」。
 
@@ -20,7 +20,9 @@
 
 ![文献列表中的按内容找论文、批量识别、批量翻译以及翻译标题列](images/library.png)
 
-翻译前，在设置的「翻译服务」填写兼容接口地址、准确的模型 ID 和服务所需的密钥，保存并测试连接。Temperature 可以留空。选择本地模型时，先启动提供该接口的服务。识别 PDF 和翻译文字分别使用所选的服务。
+翻译前，在「设置 → 翻译服务」填写接口地址、模型 ID 和所需的密钥，保存并测试连接。可选 Chat Completions 或 OpenAI Responses API。使用自定义翻译提示词可以指定术语和文风。思考模式在「高级选项」中调整，Temperature 可以留空。选择本地模型时，先启动对应服务。
+
+插件会缓存成功段落，遇到零星临时故障时最多追加两轮补译，可能消耗额外接口额度。如果仍有失败，检查接口后再点「翻译」。要让新提示词用于已有完整译文，选「更多 → 更新译文」。
 
 点击文献列表上方的「批量识别」或「批量翻译」，勾选要处理的论文。可筛选文献、切换操作，也可在批量翻译时勾选「同时翻译标题」。点击右下角开始后，任务在后台运行。图中缺少 PDF 的两个示例条目显示为灰色。
 
@@ -28,7 +30,9 @@
 
 ## 3. 对照阅读与批注
 
-打开文献的 PDF，点阅读器右上角的「对照」。在右侧选「看解析」或「看译文」。点「逐段双语」可看到每段原文和译文，点「仅译文」可专心阅读译文。这个选择按论文记忆。窄窗口会将部分操作收进「更多」菜单。
+打开 PDF，点阅读器右上角的「对照」。在工具栏选择「解析原文」「逐段双语」或「仅译文」。双语或仅译文的选择按论文记忆。对照和解析视图共用工具栏，暂不可用的按钮会置灰。部分截图来自早期版本，按钮位置和名称可能略有不同。
+
+在解析原文或译文中点「查找」，也可以先点击相应的阅读区域，再按 Ctrl+F（Mac 用 ⌘F）。逐段双语同时查原文和译文，仅译文模式只查译文。Enter 跳到下一处，Shift+Enter 返回上一处，Esc 关闭。焦点在 PDF 时使用 Zotero 自带查找。
 
 ![左侧的折纸示例 PDF 与右侧的逐段双语结果](images/bilingual-reader.png)
 
@@ -36,7 +40,7 @@
 
 ## 4. 把识别错误改回来
 
-在「看解析」里打开「编辑解析」（OCR 页面中也可能显示「编辑 OCR」）。选中块后，可改文字、更换内容类型或删除多余的图片。要把跑到文末的图注移回图下，拖动「移动」手柄，或先点手柄、再点目标块的「移到此处」。将类型设为图注，点「保存修改」。
+点「编辑解析原文」。选中块后，可改文字、更换内容类型或删除多余的图片。要把跑到文末的图注移回图下，拖动「移动」手柄，或先点手柄、再点目标块的「移到此处」。将类型设为图注，点「保存修改」。
 
 ![识别块上的移动手柄、内容类型、文本编辑框与底部保存按钮](images/edit-blocks.png)
 
