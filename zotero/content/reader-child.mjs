@@ -4,6 +4,8 @@ import { ReaderInteractions } from "./reader-interactions.mjs";
 import { ReaderFind } from "./reader-find.mjs";
 import { ReverseHighlight } from "./reverse-highlight.mjs";
 import { localizeReader } from "./reader-localization.mjs";
+import { restorePrograms } from "./reader-programs.mjs";
+import { documentOutline, jumpOutline } from "./reader-outline.mjs";
 
 export class PaperLoomReaderChild extends JSWindowActorChild {
   handleEvent(event) {
@@ -56,6 +58,8 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
         this.attempts = 0;
         this.cancelRetry();
         this.uiStrings = config.uiStrings;
+        try { restorePrograms(document, config.legacyPrograms, data => this.sendQuery("action", data)); }
+        catch (error) { this.report(error); }
         this.bridgeState("ready");
         try {
           this.localeObserver?.disconnect();
@@ -144,6 +148,7 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
   report(error) { console.error("[PaperLoom saved-reader bridge]", error?.message || String(error)); }
   didDestroy() {
     this.destroyed = true;
+    this.outlineBack = null;
     this.find?.destroy();
     this.interactions?.destroy();
     this.reverseHighlight?.destroy();
@@ -205,6 +210,8 @@ export class PaperLoomReaderChild extends JSWindowActorChild {
     if (message.name === "reader-connect") { this.attempts = 0; return this.connect(); }
     if (!this.document.body) return null;
     if (message.name === "reader-find") return this.find?.search(message.data) || {index:0,count:0};
+    if (message.name === "paper-outline") return documentOutline(this.document);
+    if (message.name === "outline-jump") return jumpOutline(this,message.data);
     if (message.name === "table-data") {
       const excel=this.contentWindow.wrappedJSObject.PaperLoomExcel;
       return Array.from(this.document.querySelectorAll(".pl-target table")).map((table,index)=>({name:`表${index+1}`,rows:excel.tableRows(table)}));

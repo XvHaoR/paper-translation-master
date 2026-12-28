@@ -17,7 +17,7 @@ from app.models.ir import Block, BlockContent, BlockType, DocumentIR, SourceInfo
 from app.rendering.markdown_exporter import _render_block, render_markdown
 
 EDIT_TYPES = {"document_title", "heading", "paragraph", "abstract", "caption", "list",
-              "equation_block", "equation_inline", "table", "code", "reference", "footnote", "authors", "figure"}
+              "equation_block", "equation_inline", "table", "code", "algorithm", "reference", "footnote", "authors", "figure"}
 ROLES = {"figure_caption": "caption", "table_caption": "caption"}
 
 
@@ -95,7 +95,7 @@ def active_blocks(payload: dict, changes: dict, insertions: list) -> list[Block]
         block.type = BlockType(kind)
         if original.id in moved or new_role != role(original):
             block.anchor_id = block.anchor_kind = None
-            block.placement = "manual" if original.id in moved else None
+            block.placement = "manual" if original.id in moved or original.type is BlockType.ALGORITHM else None
         if new_role in ROLES:
             block.layout_label = "table_title" if new_role == "table_caption" else "figure_title"
         structural = {"equation_block", "equation_inline", "table", "list"}
@@ -125,11 +125,15 @@ def active_blocks(payload: dict, changes: dict, insertions: list) -> list[Block]
                 content.html = markdown_table_to_html(text) or (text if text.lstrip().lower().startswith("<table") else None)
                 if not content.html:
                     raise ValueError("表格请使用 Markdown 表格或 HTML table")
+                if original.type is BlockType.TABLE:
+                    content.image_path = original.content.image_path
             elif kind == "list":
                 content.items = [re.sub(r"^\s*[-*+]\s+", "", line) for line in text.splitlines() if line.strip()]
                 content.text = "\n".join(content.items)
-            elif kind == "code":
-                content.text = re.sub(r"^```[^\n]*\n|\n```\s*$", "", text)
+            elif kind in {"code", "algorithm"}:
+                fenced = re.fullmatch(r"(`{3,})[^`\n]*\n(.*?)\n\1\s*", text, re.S)
+                content.text = fenced[2] if fenced else text
+                content.image_path = original.content.image_path
             block.content = content
         result.append(block)
     for order, block in enumerate(result):
@@ -175,6 +179,15 @@ def prepare_or_save(saved: Path, output: Path, workspace: Path, request: dict) -
     output.mkdir(parents=True, exist_ok=False)
     if (saved / "editor.json").is_file():
         payload = json.loads((saved / "editor.json").read_text(encoding="utf-8"))
+        # Prior versions retained the raw algorithm in the editor but its
+        # unknown type had no Markdown. Keep every ID, deletion and move.
+        from app.parsing.pseudocode import restore_prepared
+        restored = restore_prepared([Block.model_validate(raw) for raw in payload["blocks"]],
+                                    edited=payload.get("changes") or {})
+        for raw, block in zip(payload["blocks"], restored):
+            if block.type in (BlockType.ALGORITHM, BlockType.CODE) and block.type.value != raw["type"]:
+                raw["type"] = block.type.value
+                payload.setdefault("markdown", {})[block.id] = _render_block(block) or ""
         for relative in {block.get("content", {}).get("image_path") for block in payload["blocks"]} - {None, ""}:
             source = (saved / relative).resolve()
             if not source.is_relative_to(saved.resolve()) or not source.is_file():

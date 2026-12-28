@@ -128,6 +128,11 @@ PAGE_LABEL_TYPES = {
     "chart": BlockType.FIGURE,
     "graph": BlockType.FIGURE,
     "code": BlockType.CODE,
+    "code_block": BlockType.CODE,
+    "algorithm": BlockType.ALGORITHM,
+    "algorithm_body": BlockType.ALGORITHM,
+    "pseudocode": BlockType.ALGORITHM,
+    "pseudo_code": BlockType.ALGORITHM,
 }
 
 
@@ -260,7 +265,9 @@ class Orchestrator:
                         or settings.get("ocr_mode") != mode
                         or (official_model and ir.document.parser.get("version") != official_model)
                         or (mode == "layout" and ir.document.parser.get("auto_parser_version") != version)
-                        or (mode in {"layout", "cloud", *mineru_client.MODES} and settings.get("pages") != pages)):
+                        or (mode in {"layout", "cloud", "official", *mineru_client.MODES} and settings.get("pages") != pages)
+                        or (mode == "official" and ((doc_dir / "assets" / ".ocr-pending").exists()
+                                                    or [p.number for p in ir.pages] != pages))):
                     logger.info("解析器缓存版本升级，旧文档重新解析")
                 else:
                     result.ok = True
@@ -307,6 +314,7 @@ class Orchestrator:
                 report=report,
                 started_at=t0,
                 mode=mode,
+                force=opts.force,
             )
         if recognizer is None:
             if opts.ocr_mode in ("full", "hybrid"):
@@ -556,13 +564,9 @@ class Orchestrator:
         report: ProgressFn,
         started_at: float,
         mode: str = "official",
+        force: bool = False,
     ) -> ConversionResult:
-        """PaddleOCR 官方 PDF->Markdown 直通路径。
-
-        这条默认路径刻意不调用原生 PDF 文本替换、阅读顺序重排、标题修复、
-        脚注重锚定、跨页合并或二次表格识别。官方 Markdown 是唯一的内容与
-        排版来源；IR 仅服务于 API 搜索和编辑接口。
-        """
+        """Preserve raw model output separately from the editable reading IR."""
         recognize_document = getattr(recognizer, "recognize_document", None)
         if recognizer is None or not callable(recognize_document):
             result.errors.append(
@@ -578,6 +582,9 @@ class Orchestrator:
                 callbacks["progress"] = lambda page: report("recognizing", page, f"已识别 {page}/{pre.page_count} 页")
             if getattr(recognizer, "supports_page_selection", False):
                 callbacks["pages"] = pages
+            if getattr(recognizer, "supports_page_checkpoints", False):
+                callbacks.update(checkpoints=True, force=force, resumed=lambda count: report(
+                    "recognizing", count, f"已核验并复用前 {count} 页，共 {pre.page_count} 页"))
             official_pages: list[OfficialPageResult] = recognize_document(
                 pdf_path, doc_dir / "assets" / "official", **callbacks
             )
@@ -597,7 +604,7 @@ class Orchestrator:
                     "name": "paddleocr-vl-cloud" if getattr(recognizer, "supports_page_selection", False) else "paddleocr-vl-official",
                     "version": getattr(recognizer, "pipeline_name", "PaddleOCRVL()"),
                     "cache_version": self._cache_version(),
-                    "settings": {"ocr_mode": mode, **({"pages": pages} if mode == "cloud" else {})},
+                    "settings": {"ocr_mode": mode, "pages": pages},
                 },
                 created_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
             )
@@ -668,14 +675,24 @@ class Orchestrator:
                     ir.document.title = text.strip().replace("\n", " ")
                 order_counter += 1
 
-        if not ir.blocks:
+        from app.parsing.ocr_coverage import has_body, retain_missing_pages
+        if not ir.blocks or not any(has_body(raw) for raw in raw_outputs.values()):
             result.errors.append("PaddleOCR 官方流水线未生成任何内容块")
             result.duration_ms = int((time.time() - started_at) * 1000)
             return result
 
-        from app.services.paper_semantics import prepare_blocks
+        from app.services.paper_semantics import prepare_blocks, SEMANTIC_VERSION
+        retain_missing_pages(ir, raw_outputs, doc_dir)
         ir.blocks = prepare_blocks(ir.blocks, ir.model_dump(mode="json"), doc_dir, raw_outputs)
-        recovered_pages = {block.page for block in ir.blocks if block.layout_label == "ocr_region_fallback"}
+        # The download and the browser preview must also include programs
+        # and evidence-backed repairs. Keep the vendor's Markdown untouched
+        # in assets/official and use it verbatim for all unaffected pages.
+        recovered_pages = {
+            b.page for b in ir.blocks
+            if b.type in (BlockType.ALGORITHM, BlockType.CODE)
+            or b.layout_label in {"ocr_region_fallback", "native_formula_gap", "verified_split_table"}
+            or any(r.get("method") == "pdf-math-condition" for r in b.content.text_repairs)
+        }
         from app.config import get_settings
         if get_settings().html_quality_retries and callable(getattr(recognizer,"recognize_region",None)):
             from app.parsing.region_quality import repair_formula_regions
@@ -683,7 +700,7 @@ class Orchestrator:
                 recognizer, doc_dir / "raw" / "region-retries",
                 lambda n,total,bid: report("quality_check",message=f"局部复核公式 {n}/{total} · {bid}"))
             _atomic_write_text(doc_dir / "raw" / "region-repairs.json",json.dumps(repairs,ensure_ascii=False,indent=2))
-        ir.document.parser["semantic_repair"] = "html-0322-v4"
+        ir.document.parser["semantic_repair"] = SEMANTIC_VERSION
         report("rendering_html", message="保存官方输出及经过验证的 HTML 内容块")
         renderer = HtmlRenderer()
         if recovered_pages:
@@ -823,12 +840,13 @@ class Orchestrator:
 
     def _cache_version(self) -> str:
         from app.config import get_settings
+        from app.services.paper_semantics import SEMANTIC_VERSION
 
         # The accelerated WSL service and local inference can produce different
         # floating-point decoding details.  Do not silently reuse a document
         # generated by the other execution backend.
         backend = os.environ.get("PAPERBRIDGE_OFFICIAL_ACCELERATOR", "").strip()
-        return f"{get_settings().parser_cache_version}:{backend or 'local'}:html-semantics-v4"
+        return f"{get_settings().parser_cache_version}:{backend or 'local'}:{SEMANTIC_VERSION}"
 
     def _reading_order_mode(self) -> str:
         from app.config import get_settings
@@ -1429,7 +1447,7 @@ class Orchestrator:
             elif btype is BlockType.FIGURE:
                 crop_rel = self._save_crop(page_no, box, renderer, doc_dir, subdir="figures")
                 content = {"image_path": crop_rel}
-            elif btype is BlockType.CODE:
+            elif btype in (BlockType.CODE, BlockType.ALGORITHM):
                 content = {"text": text, "note": "代码块"}
             else:
                 if not text:

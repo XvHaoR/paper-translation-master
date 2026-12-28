@@ -28,7 +28,10 @@ def recover_inline_prose(blocks, document):
                 regions.extend(r['bbox'] for r in b.source.regions if r.get('page')==page_no)
                 if not b.source.regions and len(b.bbox)==4:regions.append(b.bbox)
         page_formulas=[b for b in formulas if b.page==page_no]
-        native=page.get_text('rawdict')
+        import fitz
+        if page.rotation:
+            continue
+        native=page.get_text('rawdict', flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
         for formula in page_formulas:
             latex=clean_latex(strip_math_delimiters(formula.content.latex or ''))
             x=(formula.bbox[0]+formula.bbox[2])/2;y=(formula.bbox[1]+formula.bbox[3])/2

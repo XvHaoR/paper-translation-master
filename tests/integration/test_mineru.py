@@ -144,9 +144,17 @@ def test_provider_through_job_attachment_and_translation(mode, tmp_path, monkeyp
             assert same["id"] == artifact["id"] and len(calls) == count
             assert sum(method == "PUT" for method, _ in calls) == 1
             assert b"test-only" not in zip_ocr.read("source.json")
-            def translate(directory, ids, *_):
-                return {"results": {i: {"text": "译文结果"} for i in ids}}
-            monkeypatch.setattr("app.services.translator.translate_batch", translate)
+            # Mock only the LLM, exercise real table extraction and reassembly
+            # for both MinerU result schemas.
+            from app.services import translator
+            batch = translator.translate_batch
+            def post(_url, _key, _model, messages, **options):
+                prompt = messages[-1]["content"].split("\n请把每条")[0]
+                assert "<table" not in prompt
+                inputs = translator.parse_batch_output(prompt, 100)
+                return "\n".join(f"[ID:{i}] " + ("速率" if text == "Rate" else "译文" + text)
+                                 for i, text in inputs.items())
+            monkeypatch.setattr(translator, "translate_batch", lambda *a, **kw: batch(*a, http_post=post, **kw))
             assert api.put("/api/settings", json={"llm_base_url": "http://localhost:1/v1", "llm_model": "fixture"}).status_code == 200
             route = f"/api/documents/{artifact['document_id']}"
             prepared = api.post(route + "/edited-source", data={"revision": artifact["source_revision"]},
@@ -155,6 +163,11 @@ def test_provider_through_job_attachment_and_translation(mode, tmp_path, monkeyp
             response = api.post(route + "/translations", json={"source_revision": artifact["source_revision"]})
             assert response.status_code == 200, response.text
             assert response.json()["ocr_revision"] == artifact["source_revision"] and len(calls) == count
+            with zipfile.ZipFile(io.BytesIO(api.get(response.json()["download_url"]).content)) as translation:
+                page = translation.read("index.html").decode()
+                assert ">Rate</th>" in page and ">速率</th>" in page
+                assert "速率" in translation.read("translation.md").decode()
+                assert ('colspan="2">速率' in page if cloud else '<td>23</td>' in page)
 
 
 def test_old_file_parse_only_after_route_discovery(tmp_path):

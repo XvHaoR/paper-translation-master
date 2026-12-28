@@ -336,6 +336,7 @@ class PaddleOcrVlParser:
     """PaddleOCR-VL 完整流水线后端（惰性加载）。"""
 
     supports_document_progress = True
+    supports_page_checkpoints = True
 
     def __init__(
         self,
@@ -604,7 +605,7 @@ class PaddleOcrVlParser:
             kwargs["precision"] = self.precision
         return PaddleOCRVL(**kwargs)
 
-    def _document_pages(self, pdf_path, predict_kwargs):
+    def _document_pages(self, pdf_path, predict_kwargs, *, start_at=0):
         """Stream completed pages once; a temporary upstream failure retries only the unread tail."""
         import pymupdf
         predict = getattr(self._ocr, "predict_iter", None) or self._ocr.predict
@@ -613,7 +614,7 @@ class PaddleOcrVlParser:
         if path.is_file():
             with pymupdf.open(path) as original:
                 count = len(original)
-        completed = 0
+        completed = start_at
         with tempfile.TemporaryDirectory(prefix="paperloom-ocr-") as temporary:
             for attempt in range(3):
                 source = path
@@ -642,61 +643,96 @@ class PaddleOcrVlParser:
                     logger.warning("官方 OCR 暂时中断，第 %s 页开始重试", completed + 1)
                     time.sleep(1 << attempt)
 
+    def _save_official_page(self, item, folder, pdf_path, number, offset, *, flattened_count=None):
+        folder.mkdir(parents=True, exist_ok=True)
+        item.save_to_json(save_path=str(folder))
+        item.save_to_markdown(save_path=str(folder))
+        files, markdowns = list(folder.glob("*.json")), list(folder.glob("*.md"))
+        if len(files) != 1 or len(markdowns) != 1:
+            raise RuntimeError(f"第 {number} 页未能唯一确定官方 JSON 或 Markdown")
+        raw = json.loads(files[0].read_text(encoding="utf-8"))
+        payload = raw.get("res", raw)
+        page_index = payload.get("page_index")
+        if isinstance(page_index, int) and page_index != number - offset - 1:
+            raise RuntimeError(f"第 {number} 页识别结果与 PDF 页码不一致，请重新识别")
+        if offset or flattened_count is not None:
+            if "page_index" in payload:
+                payload["page_index"] = number - 1
+            if "page_count" in payload and isinstance(payload["page_count"], int):
+                payload["page_count"] += offset
+            if "input_path" in payload:
+                payload["input_path"] = str(pdf_path)
+            if flattened_count is not None:
+                payload.update(page_count=flattened_count, page_index=number-1, paperloom_flattened=True)
+            files[0].write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+        self.validate_output(raw)
+        return raw, markdowns[0].read_text(encoding="utf-8")
+
     def recognize_document(
         self, pdf_path: str | Path, output_dir: str | Path,
         *, progress: Callable[[int], None] | None = None,
+        checkpoints: bool = False, force: bool = False, resumed: Callable[[int], None] | None = None,
     ) -> list[OfficialPageResult]:
-        """按 PaddleOCR 官方方式直接解析 PDF 并保留官方导出物。
-
-        每个页面单独存入 ``output_dir/page-XXX``，避免官方 ``save_to_*`` 在
-        PDF 多页输入时使用同名文件而互相覆盖。除目录隔离外，不改写模型 JSON、
-        Markdown 或图片资产。
-        """
-        self._load()
+        """Save official JSON, Markdown and images together for each page."""
         base = Path(output_dir)
-        base.mkdir(parents=True, exist_ok=True)
         started = time.time()
         pages: list[OfficialPageResult] = []
+        store = None
+        count = None
         try:
-            predict_kwargs: dict[str, Any] = {}
-            if self.use_queues:
-                predict_kwargs["use_queues"] = True
-            # PaddleOCR 3.7's predict() eagerly collects the whole document.
-            # Its iterator is necessary for early page progress and fail-fast
-            # output validation; both methods use the same official pipeline.
-            for page_no, item, offset in self._document_pages(pdf_path, predict_kwargs):
-                page_dir = base / f"page-{page_no:03d}"
-                page_dir.mkdir(parents=True, exist_ok=True)
-                item.save_to_json(save_path=str(page_dir))
-                item.save_to_markdown(save_path=str(page_dir))
+            if checkpoints:
+                import pymupdf
+                from app.parsing.ocr_checkpoints import PageCheckpoints
+                with pymupdf.open(pdf_path) as pdf:
+                    count = len(pdf)
+                store = PageCheckpoints(base, Path(pdf_path), self, force=force, count=count)
+                if store.published:
+                    if resumed:
+                        resumed(count)
+                    return [OfficialPageResult(n, *entry) for n, entry in enumerate(store.published, 1)]
+                for number in range(1, count + 1):
+                    saved = store.load(number)
+                    if not saved:
+                        break
+                    pages.append(OfficialPageResult(number, *saved))
+                if resumed and pages:
+                    resumed(len(pages))
+            if len(pages) != count:
+                self._load()
+                predict_kwargs = {"use_queues": True} if self.use_queues else {}
+                for page_no, item, offset in self._document_pages(pdf_path, predict_kwargs, start_at=len(pages)):
+                    if store:
+                        with tempfile.TemporaryDirectory(dir=base.parent, prefix=".ocr-page-") as directory:
+                            temp = Path(directory) / "page"
+                            raw, md = self._save_official_page(item, temp, pdf_path, page_no, offset)
+                            folder = store.store(page_no, temp)
+                    else:
+                        folder = base / f"page-{page_no:03d}"
+                        raw, md = self._save_official_page(item, folder, pdf_path, page_no, offset)
+                    pages.append(OfficialPageResult(page_no, raw, md, folder))
+                    if progress:
+                        progress(page_no)
+            if store:
+                if len(pages) != count:
+                    raise RuntimeError("模型返回的页数不完整")
+                if not self.vl_backend:
+                    from app.parsing.ocr_coverage import retry_local_pages
 
-                json_file = next(page_dir.glob("*.json"), None)
-                markdown_file = next(page_dir.glob("*.md"), None)
-                if json_file is None or markdown_file is None:
-                    raise RuntimeError("PaddleOCR 官方导出缺少 JSON 或 Markdown 文件")
-                raw = json.loads(json_file.read_text(encoding="utf-8"))
-                if offset:
-                    payload = raw.get("res", raw)
-                    if "page_index" in payload:
-                        payload["page_index"] = page_no - 1
-                    if "input_path" in payload:
-                        payload["input_path"] = str(pdf_path)
-                    json_file.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
-                markdown = markdown_file.read_text(encoding="utf-8")
-                self.validate_output(raw)
-                pages.append(
-                    OfficialPageResult(
-                        page=page_no,
-                        raw=raw,
-                        markdown=markdown,
-                        output_dir=page_dir,
-                    )
-                )
-                if progress:
-                    progress(page_no)
+                    def retry(raster, temp, number):
+                        self._load()
+                        predict = getattr(self._ocr, "predict_iter", None) or self._ocr.predict
+                        kwargs = {"use_queues": True} if self.use_queues else {}
+                        item, = predict(str(raster), **kwargs)
+                        return self._save_official_page(item, temp, pdf_path, number, number-1, flattened_count=count)
+
+                    retry_local_pages(pages, pdf_path, store, retry)
+                store.publish()
+                for page in pages:
+                    page.output_dir = base / page.output_dir.name
         except Exception as e:  # noqa: BLE001
             logger.exception("官方 PDF 直通解析失败")
-            raise RuntimeError(f"官方 PaddleOCR PDF 解析失败：{type(e).__name__}: {e}") from e
+            msg = f"。已保存前 {len(pages)} 页，再次识别可继续" if store and pages and len(pages) < count else ""
+            raise RuntimeError(f"官方 PaddleOCR PDF 解析失败：{type(e).__name__}: {e}{msg}") from e
         elapsed = int((time.time() - started) * 1000)
         for page in pages:
             page.duration_ms = elapsed // max(1, len(pages))

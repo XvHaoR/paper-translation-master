@@ -37,6 +37,44 @@ def test_multicolumn_abstract_has_one_heading_and_does_not_consume_main_text(tmp
     assert soup.select_one('[data-block-id=body]')['data-role']=='paragraph'
 
 
+def test_sidebar_is_not_part_of_the_abstract(tmp_path):
+    original = [block('head', 'heading', 'Abstract', [.33,.3,.4,.31]),
+                block('author', 'paragraph', 'Editor, University', [.07,.51,.3,.56]),
+                block('fund', 'heading', 'Funding', [.07,.58,.18,.59]),
+                block('a', 'paragraph', 'A study.', [.32,.32,.93,.54]),
+                block('keywords', 'heading', 'Keywords', [.33,.56,.43,.57])]
+    result = prepare_blocks(original, {}, tmp_path)
+    assert [b.id for b in result if b.type is BlockType.ABSTRACT] == ['a']
+
+
+def test_summary_bullets_follow_heading_until_introduction(tmp_path):
+    original = [block("summary", "heading", "Summary"),
+                block("b1", text="• First finding"), block("b2", text="• Second finding"),
+                block("b3", "abstract", "• Third finding"),
+                block("h", "heading", "Introduction"), block("main", text="The study.")]
+    result = prepare_blocks(original, {}, tmp_path)
+    assert [b.type.value for b in result] == ["heading", "abstract", "abstract", "abstract", "heading", "paragraph"]
+    assert original[1].type is BlockType.PARAGRAPH
+    html = render_sections(result, None, _safe_html)
+    assert html.count("<h2>Summary</h2>") == 1 and "<h2>Abstract</h2>" not in html
+
+
+def test_hyphen_repairs_require_pdf_spelling_and_skip_math_and_suspended_compounds(tmp_path):
+    import fitz
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((50, 70), "experiment plant-available preand state-of stateof")
+        pdf.save(tmp_path / "original.pdf")
+    original = "exper- iment, plant- available, pre- and post, state- of, no- evidence, $exper- iment$"
+    source = [block("b", text=original)]
+    out, = prepare_blocks(source, {}, tmp_path)
+    assert out.content.text == "experiment, plant-available, pre- and post, state- of, no- evidence, $exper- iment$"
+    assert len(out.content.text_repairs) == 2
+    assert source[0].content.text == out.source.text == original
+    again, = prepare_blocks([out], {}, tmp_path)
+    assert again.content.text_repairs == out.content.text_repairs
+
+
 def test_html_table_preserves_spans_breaks_and_math():
     b=block("t","table");b.content.html=r'<table><tr><th colspan="2">Group</th></tr><tr><td rowspan="2">$x_{i}$</td><td>A\nB</td></tr><tr><td>C</td></tr></table>'
     source=render_sections([b],None,_safe_html)
@@ -71,6 +109,41 @@ def test_formula_numbers_can_be_alphanumeric_and_cannot_cross_columns(tmp_path):
     page=render_sections(result,None,_safe_html)
     assert '(C12)' in page and 'D4' not in page
     assert BeautifulSoup(page,'html.parser').select_one('[data-latex]')['data-latex']=='x=1'
+
+
+def test_adjacent_numbers_follow_their_own_rows_not_the_widest_formula(tmp_path):
+    def equation(name, box):
+        row = block(name, "equation_block", bbox=box)
+        row.content = BlockContent(latex="x=2")
+        return row
+    items = [
+        equation("a", [.17, .104, .391, .119]),
+        block("n1","unknown","(22)",[.453,.105,.478,.117],layout_label="formula_number"),
+        equation("b", [.116, .121, .423, .137]),
+        block("n2","unknown","(23)",[.453,.123,.478,.135],layout_label="formula_number"),
+    ]
+    for ordering in (items, items[::-1]):
+        result = prepare_blocks(ordering, {}, tmp_path)
+        assert {b.id: b.content.note for b in result if b.type is BlockType.EQUATION_BLOCK} == {"a":"22","b":"23"}
+
+
+def test_printed_equation_labels_are_evidence_not_citations_or_guesses(tmp_path):
+    import fitz
+    with fitz.open() as doc:
+        page = doc.new_page(width=600, height=800)
+        page.insert_text((525, 80), "(A2.4)")
+        page.insert_text((470, 160), "See equation (15)")
+        page.insert_text((525, 240), "(16)")
+        page.insert_text((525, 320), "(17)")
+        doc.save(tmp_path/"original.pdf")
+    equations = []
+    for i in range(1, 6):
+        row = block(str(i), "equation_block", bbox=[.55, i/10-.018, .854, i/10+.004])
+        row.content = BlockContent(latex=r"x=1\tag{X}" if i == 4 else "x=1", note="B" if i == 3 else None)
+        equations.append(row)
+    result = prepare_blocks(equations, {}, tmp_path)
+    assert [r.content.note for r in result] == ["A2.4", None, "B", None, None]
+    assert "(A2.4)" in render_sections(result, None, _safe_html)
 
 
 def test_bad_math_is_marked_instead_of_being_hidden():

@@ -1,7 +1,7 @@
 name: Tests
 on:
   push:
-    branches: [main]
+    branches: [main, unified-ocr]
   pull_request:
 permissions:
   contents: read

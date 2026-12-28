@@ -37,6 +37,20 @@ test('captions',()=>{
   view.window.close();
 });
 
+test('translated tables export target cells once and keep merged columns aligned',()=>{
+  const table='<table><tr><th rowspan="2">处理</th><th colspan="2">温度</th></tr><tr><th>均值</th><th>误差</th></tr><tr><td>对照</td><td>12.00</td><td>0.01</td></tr></table>';
+  const view=dom(html('t','table',table).replace('处理','Treatment'));
+  const doc=view.window.document;
+  enhance(doc);
+  view.window.eval(fs.readFileSync(path.join(root,'app/static/table_excel.js'),'utf8'));
+  const targets=doc.querySelectorAll('.pl-target table');
+  assert.equal(targets.length,1);
+  assert.equal(doc.querySelector('.pl-source th').textContent,'Treatment');
+  const rows=view.window.PaperLoomExcel.tableRows(targets[0]);
+  assert.deepEqual(JSON.parse(JSON.stringify(rows)),[['处理','温度',''],['','均值','误差'],['对照','12.00','0.01']]);
+  view.window.close();
+});
+
 test('boundaries',()=>{
   const view=dom(html('image','figure','<img>')+html('c1','figure_caption','Fig. 2. Caption')+html('c2','figure_caption','Fig. 3. A different numbered figure')+html('body','paragraph','Body barrier')+html('c3','figure_caption','Continuation without an image')+html('tc','table_caption','Table 1. Different type')+html('c4','figure_caption','Next page',2));
   const doc=view.window.document;enhance(doc);
@@ -86,12 +100,61 @@ test('mapping-and-export',async()=>{
   saved.window.close();view.window.close();
 });
 
+test('legacy recovered programs survive standalone export',async()=>{
+  const {restorePrograms}=await import(pathToFileURL(path.join(root,'zotero/content/reader-programs.mjs')));
+  const view=dom(html('before','paragraph','Text')+html('after','paragraph','End'));
+  const doc=view.window.document;
+  const text='Algorithm 1\n  if a < b then\n    f <script>alert(1)</script>\n  return $x$';
+  const row={id:"algo",type:"unknown",layout_label:"algorithm",page:2,bbox:[0,.1,.5,.8],content:{text}};
+  const data=doc.createElement('script');data.id='pl-editor-data';data.type='application/json';
+  data.textContent=JSON.stringify({blocks:[{id:'before'},row,{...row,id:'hidden'},{...row,id:'edited'},{id:'after'}],
+    changes:{hidden:{deleted:true},edited:{markdown:''}}});
+  doc.body.append(data);
+  enhance(doc);
+  const sent=[];
+  restorePrograms(doc,null,async e=>sent.push(e));
+  restorePrograms(doc,null,async e=>sent.push(e));
+  assert.deepEqual(ids(doc),['before','algo','after']);
+  const algo=doc.getElementById('pl-anchor-algo');
+  assert.equal(algo.querySelector('script'),null);
+  assert.equal(algo.querySelector('.pl-program-body').textContent,text);
+  algo.querySelector('button[data-action="copy-code"]').click();
+  assert.deepEqual(sent,[{type:'copy-code',text}]);
+  const saved=new JSDOM(exportPage(doc,'paper-files'));
+  const standalone=saved.window.document;
+  enhance(standalone);
+  let copied;
+  standalone.execCommand=name=>{assert.equal(name,'copy');copied=standalone.querySelector('textarea').value;return true;};
+  standalone.querySelector('button[data-action="copy-code"]').click();
+  assert.equal(copied,text);
+  assert.equal(standalone.querySelector('textarea'),null);
+  assert.equal(sent.length,1);
+  saved.window.close();view.window.close();
+});
+
+test('algorithm evidence enlarges without locating the PDF or loading remote images',()=>{
+  const view=dom(html('a','algorithm','<details class="pl-program-original"><summary>核对原图</summary><a data-paper-zoom="true" href="assets/crops/a.png"><img src="assets/crops/a.png"></a></details>'));
+  const doc=view.window.document;enhance(doc);
+  const dialogue=doc.querySelector("dialog.paper-image-dialog");
+  dialogue.showModal=()=>{dialogue.open=true;};
+  const image=doc.querySelector(".pl-program-original img");
+  assert.equal(image.dispatchEvent(new view.window.MouseEvent("click",{bubbles:true,cancelable:true})),false);
+  assert.ok(dialogue.open);
+  assert.equal(dialogue.querySelector("img").getAttribute("src"),"assets/crops/a.png");
+  const saved=new JSDOM(exportPage(doc,'paper-files'));
+  const standalone=saved.window.document;
+  assert.equal(standalone.querySelector("dialog img").getAttribute("src"),null);
+  assert.equal(standalone.querySelector(".pl-program-original a").getAttribute("href"),"paper-files/crops/a.png");
+  saved.window.close();view.window.close();
+});
+
 test('editor-types',async()=>{
   const view=dom(html('p','paragraph','First abstract paragraph')+html('note','footnote','Extended Data Fig. 3. Caption')+html('abstract','abstract','<h2>Abstract</h2><p>Last abstract paragraph</p>'));
   const doc=view.window.document;
   const payload={blocks:[['p','paragraph','First abstract paragraph'],['note','footnote','Extended Data Fig. 3. Caption'],['abstract','abstract','Last abstract paragraph']].map(([id,type,text])=>({id,type,content:{text}})),changes:{},insertions:[]};
   const data=doc.createElement('script');data.id='pl-editor-data';data.type='application/json';data.textContent=JSON.stringify(payload);doc.body.append(data);
   view.window.structuredClone=structuredClone;
+  view.window.HTMLElement.prototype.scrollIntoView=()=>{}; // jsdom has no viewport
   view.window.eval(fs.readFileSync(path.join(root,'app/static/offline_reader.js'),'utf8'));
   view.window.eval(fs.readFileSync(path.join(root,'app/static/ocr_editor.js'),'utf8'));
   enhance(doc);

@@ -155,7 +155,7 @@ async function runUnifiedSmoke(legacy) {
     await waitFor(() => field("llm_concurrency")?.value === "3" && field("llm_api_key")?.placeholder.includes("无密钥"));
     for (const [id, value] of [["llm_base_url", unifiedFixtureURL + "/fixture/v1"], ["llm_model","fixture"],
         ["llm_temperature",""], ["llm_protocol","responses"], ["llm_reasoning","low"],
-        ["llm_prompt","Use terminology from the test domain."]]) {
+        ["llm_prompt","Use terminology from the test domain."], ["llm_glossary","benchmark = 基准"]]) {
       field(id).value = value;
       field(id).dispatchEvent(new modelSettings.Event("input",{bubbles:true}));
     }
@@ -167,7 +167,7 @@ async function runUnifiedSmoke(legacy) {
     const modelConfig = await PL.request("GET","/api/settings");
     check(modelConfig.llm_base_url === unifiedFixtureURL + "/fixture/v1" &&
       modelConfig.llm_protocol === "responses" && modelConfig.llm_reasoning === "low" &&
-      modelConfig.llm_prompt === "Use terminology from the test domain.",
+      modelConfig.llm_prompt === "Use terminology from the test domain." && modelConfig.llm_glossary === "benchmark = 基准",
       "Connection testing and Save persist Responses, reasoning and domain instructions for full-paper translation");
     modelSettings.close();
     const noPDF = new Zotero.Item("journalArticle");
@@ -201,7 +201,13 @@ async function runUnifiedSmoke(legacy) {
       "Batch translation offers an unchecked title option beside the action selector");
     includeTitle.click();
     translateDialog.document.getElementById("start").click();
-    await waitFor(() => translateDialog.document.getElementById("notice").textContent.includes("成功 1 篇"));
+    const batchNotice = () => translateDialog.document.getElementById("notice")?.textContent || "";
+    try {
+      await waitFor(() => batchNotice().includes("成功 1 篇") || /失败 [1-9]/.test(batchNotice()));
+      if (!batchNotice().includes("成功 1 篇")) throw new Error("Batch translation failed");
+    } catch (error) {
+      throw new Error(`${error.message} • ${batchNotice()} • ${JSON.stringify(PL.Store.get(pdf)?.lastError || "")}`);
+    }
     const translated = await PL.Store.saved(pdf, "translate");
     check(PL.TitleTranslations.column(parent) === "融合版测试论文" && parent.getField("title") === "Unified edition smoke fixture",
       "Combined batch saves the translated title separately from the Zotero source title");
@@ -235,6 +241,11 @@ async function runUnifiedSmoke(legacy) {
     }
     check(translated.ocrRevision === local.sourceRevision && translated.recognitionMode === "local" && translated.attachmentID,
       "Translation uses the saved local OCR snapshot via the core service");
+    const savedDirectory = PathUtils.parent(await translated.attachment.getFilePathAsync());
+    const tablePage = await IOUtils.readUTF8(PathUtils.join(savedDirectory, "index.html"));
+    check(tablePage.includes("<th>Method</th>") && tablePage.includes("<th>中文译文：Method</th>") &&
+      tablePage.includes("<td>99.2</td>") && !tablePage.includes("中文译文：99.2"),
+      "The packaged translation has both table versions and unchanged numeric data");
     const children = await Zotero.Items.getAsync(parent.getAttachments());
     const translatedMarkdown = children.find(item => item.attachmentContentType === "text/markdown" && item.relatedItems.includes(pdf.key));
     check([native.attachment, local.attachment, translated.attachment].every(item => item.parentItemID === parent.id) &&
@@ -324,7 +335,7 @@ async function runUnifiedSmoke(legacy) {
       findInput.value = query;
       findInput.dispatchEvent(new window.Event("input", {bubbles:true}));
     };
-    check(["ocr","translate","edit-ocr","show-ocr","bilingual","translation-only","block-compare","sync-scroll","find"]
+    check(["ocr","translate","edit-ocr","show-ocr","bilingual","translation-only","block-compare","sync-scroll","find","outline-menu"]
       .every(action=>toolbar.split(",").includes(action)), "Common reader controls are on the main toolbar");
     async function annotate(selector, words, translated = false) {
       const actor = annotationActor();
@@ -405,6 +416,43 @@ async function runUnifiedSmoke(legacy) {
     await waitFor(()=>state.kind === "translate" && state.bridgeStatus === "ready" && !state.pendingLoad);
     check(PL.ReaderPresentation.mode(state)==="bilingual" && state.saved.attachmentID===translated.attachmentID,
       "Reader find follows visible languages and direct bilingual switching reuses the saved translation");
+    const program = await annotationActor().sendQuery("program-layout",{});
+    check(program.copy && program.lines===5 && program.math===2 && !program.paired,
+      "A previously unknown algorithm is selectable and typeset once in the translation");
+    const action = PL.ReaderUI.action;
+    let copied;
+    try {
+      PL.ReaderUI.action = (state,data) => data.type==="copy-code" ? (copied=data.text,true) : action.call(PL.ReaderUI,state,data);
+      await annotationActor().sendQuery("program-layout",{copy:true});
+      await waitFor(()=>copied);
+      check(copied === program.source && copied.includes("\n    return $x_k$"),"Copy algorithm preserves indentation and TeX");
+    } finally { PL.ReaderUI.action = action; }
+    const outline = state.pane.querySelector(".paperloom-navigation");
+    const oldViewport = PL.PDFContext.current(state).viewer.container;
+    oldViewport.scrollTop = 0;
+    const beforeOutline = oldViewport.scrollTop;
+    paneButton("outline-menu").click();
+    await waitFor(()=>!outline.hidden && outline.querySelector('[data-filter="algorithm"]'));
+    outline.querySelector('[data-filter="term"]')?.click();
+    const svmEntry = () => outline.querySelector('.pl-nav-item[data-block-id="smoke-svm"]');
+    check(svmEntry()?.textContent.includes("support vector machine") && svmEntry()?.textContent.includes("支持向量机"),
+      "A paper-defined abbreviation links to its source phrase and Chinese translation");
+    outline.querySelector('[data-filter="check"]')?.click();
+    check(["Synthetic OCR check", "18.2", "19.2"].every(value => svmEntry()?.querySelector("small")?.textContent.includes(value)),
+      "OCR warnings and changed numeric values remain visible together in the review filter");
+    outline.querySelector('[data-filter="algorithm"]').click();
+    const entry = outline.querySelector(".pl-nav-item");
+    check(entry && entry.dataset.blockId==="smoke-algorithm" && entry.textContent.includes("Token scan"),
+      "Outline filters the real article by algorithm");
+    entry.click();
+    await waitFor(async()=>outline.hidden && (await annotationActor().sendQuery("program-layout",{})).selected);
+    paneButton("outline-menu").click();
+    await waitFor(()=>outline.querySelector(".pl-nav-item") && !outline.querySelector(".pl-nav-head button").hidden);
+    outline.querySelector(".pl-nav-head button").click();
+    await waitFor(()=>outline.hidden);
+    await waitFor(async()=>Math.abs(oldViewport.scrollTop - beforeOutline) < 3 &&
+      !(await annotationActor().sendQuery("program-layout",{})).selected);
+    check(true,"Outline restores both the PDF viewport and translated reading position");
     const blockIndex = await PL.ReaderUI.readerActor(state.frame.browsingContext.currentWindowGlobal).sendQuery("block-index");
     const regions = blockIndex.flatMap(b => (b.regions?.length ? b.regions : [{page:b.page,bbox:b.bbox}])
       .filter(r => r.bbox?.length === 4).map(r => ({...r, block:b.block})));
@@ -451,6 +499,29 @@ async function runUnifiedSmoke(legacy) {
     clickContent(tools.remove);
     await waitFor(() => !PL.ReaderAnnotations.list(state).some(entry => entry.key === note.key));
     check(!pdf.getAnnotations().some(item => item.key === note.key), "Clicking a saved translated mark reopens its tools and deletes it locally");
+    const tableData = () => PL.ReaderUI.readerActor(state.frame.browsingContext.currentWindowGlobal).sendQuery("table-data");
+    check((await tableData()).some(item=>item.rows[0][0] === "中文译文：Method" && item.rows[1][1] === "99.2"),
+      "Excel export uses the translated table with unchanged scores");
+    // Simulate a pre-table translation in the disposable profile.
+    const tableManifestPath = PathUtils.join(savedDirectory, "manifest.json");
+    const tableManifest = await IOUtils.readJSON(tableManifestPath);
+    delete tableManifest.table_translation;
+    await IOUtils.writeJSON(tableManifestPath, tableManifest);
+    const tableStatePath = PathUtils.join(savedDirectory, "translation-state.json");
+    const oldPairs = await IOUtils.readJSON(tableStatePath);
+    const tableIndex = oldPairs.translated.findIndex(b=>b.id === "smoke-table");
+    oldPairs.translated[tableIndex] = oldPairs.originals[tableIndex];
+    await IOUtils.writeJSON(tableStatePath, oldPairs);
+    const oldID = translated.attachmentID;
+    paneButton("translate-tables").click();
+    await waitFor(() => state.bridgeStatus === "ready" && state.saved?.attachmentID && state.saved.attachmentID !== oldID);
+    const refreshed = PathUtils.parent(await state.saved.attachment.getFilePathAsync());
+    const updatedPairs = await IOUtils.readJSON(PathUtils.join(refreshed,"translation-state.json"));
+    check(updatedPairs.translated[tableIndex].content.html.includes("中文译文：Method") &&
+      updatedPairs.translated[0].content.text === oldPairs.translated[0].content.text &&
+      (await IOUtils.readJSON(PathUtils.join(refreshed,"manifest.json"))).table_translation &&
+      !translated.attachment.deleted && PL.Store.get(pdf).ocr.attachmentID === local.attachmentID,
+      "Translate missing tables saves a new version without changing prose or OCR");
     const beforeUpdate = PL.Store.get(pdf).translations.zh.attachmentID;
     state.pane.querySelector('[data-action="update-translation"]').click();
     await waitFor(() => state.bridgeStatus === "ready" && state.saved?.attachmentID && state.saved.attachmentID !== beforeUpdate);

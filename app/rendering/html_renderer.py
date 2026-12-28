@@ -13,6 +13,7 @@ import html
 import json
 import logging
 import re
+from uuid import uuid4
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -38,6 +39,7 @@ ALLOWED_PROTOCOLS = []
 # 不参与翻译的块类型
 NO_TRANSLATE_BLOCK_TYPES = {
     BlockType.CODE,
+    BlockType.ALGORITHM,
     BlockType.EQUATION_BLOCK,
     BlockType.EQUATION_INLINE,
     BlockType.REFERENCE,
@@ -89,6 +91,9 @@ _OFFICIAL_DISPLAY_MATH_RE = re.compile(r"(?<!\\)\$\$(.+?)(?<!\\)\$\$", re.DOTALL
 _OFFICIAL_INLINE_MATH_RE = re.compile(
     r"(?<!\\)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)"
 )
+_CODE = re.compile(
+    r"^(?P<fence>\x60{3,}(?!\x60)|~{3,}(?!~))[^\r\n]*\r?\n.*?^(?P=fence)[ \t]*\r?$"
+    r"|(?<!\x60)\x60[^\x60\n]+\x60(?!\x60)", re.M | re.S)
 
 
 def _official_math_node(latex: str, *, display: bool) -> str:
@@ -108,18 +113,28 @@ def _official_math_node(latex: str, *, display: bool) -> str:
 def render_official_markdown(source_markdown: str) -> str:
     """Convert official Markdown while preserving all display and inline TeX."""
     placeholders: list[tuple[str, str, bool]] = []
+    # Neither dollar strings in a program nor literal placeholders printed
+    # in the paper can be interpreted as math supplied by the reader.
+    prefix = "PL" + uuid4().hex
+    literals = {}
+
+    def literal(match):
+        marker = f"{prefix}CODE{len(literals)}X"
+        literals[marker] = match[0]
+        return marker
 
     def protect(match: re.Match[str], display: bool) -> str:
-        marker = f"PBMATHPLACEHOLDER{len(placeholders)}X"
+        marker = f"{prefix}MATH{len(placeholders)}X"
         placeholders.append((marker, match.group(1), display))
         return marker
 
-    protected = _OFFICIAL_DISPLAY_MATH_RE.sub(
-        lambda match: protect(match, True), normalize_bare_math(source_markdown)
-    )
+    protected = _CODE.sub(literal, source_markdown)
+    protected = _OFFICIAL_DISPLAY_MATH_RE.sub(lambda m: protect(m, True), normalize_bare_math(protected))
     protected = _OFFICIAL_INLINE_MATH_RE.sub(
         lambda match: protect(match, False), protected
     )
+    for marker, value in literals.items():
+        protected = protected.replace(marker, value)
     converted = markdown_lib.markdown(protected, extensions=["tables", "fenced_code"])
 
     for marker, latex, display in placeholders:
@@ -498,7 +513,7 @@ class HtmlRenderer:
             )
         if t is BlockType.CAPTION:
             return f'<p class="caption">{render_inline_math(c.text or "")}</p>'
-        if t is BlockType.CODE:
+        if t in (BlockType.CODE, BlockType.ALGORITHM):
             return f'<pre><code>{_esc(c.text or "")}</code></pre>'
         if t is BlockType.REFERENCE:
             return f'<p class="reference">{render_inline_math(c.text or "")}</p>'

@@ -3,7 +3,7 @@
   "use strict";
   const body = document.body;
   let sequence = 0;
-  let active = true, mathObserver;
+  let active = true, mathObserver, layoutObserver, layoutFrame;
   const requests = new Map();
   document.addEventListener("PaperLoomActionResult", event => {
     let result;
@@ -14,6 +14,8 @@
   window.addEventListener("pagehide", () => {
     active = false;
     mathObserver?.disconnect();
+    layoutObserver?.disconnect();
+    if (layoutFrame) window.cancelAnimationFrame(layoutFrame);
     for (const pending of requests.values()) {
       clearTimeout(pending.timer);
       pending.reject(new Error("阅读页面已经关闭"));
@@ -50,11 +52,14 @@
       });
     }
     if (data.type === "locate") throw new Error("请在 Zotero 的 OCR 阅读窗口中使用原文对照");
-    if (data.type === "copy-latex") {
+    if (data.type === "copy-latex" || data.type === "copy-code") {
       const area = document.createElement("textarea");
-      area.value = data.text; document.body.append(area); area.select();
-      const copied = document.execCommand("copy"); area.remove();
-      if (!copied) throw new Error("请选中公式的 LaTeX 源码后复制");
+      area.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+      area.value = data.text; document.body.append(area);
+      try {
+        area.select();
+        if (!document.execCommand("copy")) throw new Error("请选中内容后复制");
+      } finally { area.remove(); }
     }
     if (data.type === "save-ocr-edits") throw new Error("请在 Zotero 的 OCR 阅读窗口中保存修改");
     if (data.type === "excel") {
@@ -69,7 +74,7 @@
       event.stopPropagation();
       try {
         await callback(); node.title = "已完成";
-        if (name === "copy-latex") { node.textContent = "已复制"; setTimeout(() => { node.textContent = label; }, 1200); }
+        if (name === "copy-latex" || name === "copy-code") { node.textContent = "已复制"; setTimeout(() => { node.textContent = label; }, 1200); }
       }
       catch (error) { document.getElementById("pl-status").textContent = error.message; }
     });
@@ -84,9 +89,40 @@
     const tools = document.createElement("div"); tools.className = "pl-block-tools";
     if (Number(section.dataset.page) > 0) button(tools, `第 ${section.dataset.page} 页 · 对照 PDF`, () => select(section, true, true), "locate");
     section.prepend(tools);
+    for (const program of section.querySelectorAll(".pl-program[data-code-source]")) {
+      const header = program.querySelector(".pl-program-head");
+      if (header && program.dataset.codeSource.trim() && !header.querySelector("button")) {
+        button(header, section.dataset.blockType === "algorithm" ? "复制伪代码" : "复制代码",
+          () => action({type:"copy-code", text:program.dataset.codeSource}), "copy-code");
+      }
+    }
     section.addEventListener("click", event => {
-      if (event.target.closest("a,button,input,textarea,select,.pl-edit-fields") || !window.getSelection().isCollapsed) return;
+      if (event.target.closest("a,button,input,textarea,select,summary,.pl-edit-fields") || !window.getSelection().isCollapsed) return;
       select(section).catch(error => { document.getElementById("pl-status").textContent = error.message; });
+    });
+  }
+  // Only large inline expressions become standalone scrollable rows. Preserve
+  // the normal baseline of shorter notation and keep the copy control visible.
+  function fitInlineMath() {
+    if (!active || layoutFrame || !window.requestAnimationFrame) return;
+    layoutFrame = window.requestAnimationFrame(() => {
+      layoutFrame = null;
+      if (!active) return;
+      const changed = [], widths = new Map();
+      for (const math of document.querySelectorAll(".math-inline[data-latex]")) {
+        const glyphs = math.querySelector("mjx-math");
+        const container = math.closest(".pl-program-body, .pl-target, .pl-source");
+        if (!glyphs || !container || math.closest("td,th")) continue;
+        if (!widths.has(container)) {
+          const css = window.getComputedStyle(container);
+          widths.set(container, container.clientWidth - (parseFloat(css.paddingLeft)||0) - (parseFloat(css.paddingRight)||0));
+        }
+        const width = widths.get(container);
+        if (width <= 0) continue;
+        const wide = glyphs.getBoundingClientRect().width > width - 2;
+        if (wide !== math.classList.contains("pl-wide-math")) changed.push([math,wide]);
+      }
+      for (const [node,wide] of changed) node.classList.toggle("pl-wide-math",wide);
     });
   }
   function refreshMathControls() {
@@ -108,6 +144,12 @@
     .then(() => {
       if (!active) return;
       refreshMathControls();
+      fitInlineMath();
+      if (typeof ResizeObserver !== "undefined") {
+        layoutObserver = new ResizeObserver(fitInlineMath);
+        layoutObserver.observe(document.querySelector("main") || body);
+      }
+      document.fonts?.ready?.then(fitInlineMath);
       body.dataset.mathControlsReady = "true";
     });
   if (typeof MutationObserver !== "undefined") {
@@ -120,7 +162,7 @@
         Array.from(record.addedNodes).some(node => contains(node, "[data-latex]")) ||
         Array.from(record.removedNodes).some(node => contains(node, 'button[data-action="copy-latex"]')))) return;
       scheduled = true;
-      Promise.resolve().then(() => { scheduled = false; refreshMathControls(); });
+      Promise.resolve().then(() => { scheduled = false; refreshMathControls(); fitInlineMath(); });
     });
     mathObserver.observe(document.querySelector("main") || body, { childList: true, subtree: true });
   }

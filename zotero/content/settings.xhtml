@@ -29,6 +29,8 @@
         <h:div class="form-section">
           <h:label class="field">自定义翻译提示词<h:textarea id="llm_prompt" rows="4" maxlength="8000"/></h:label>
           <h:p class="hint">填写研究领域、术语译法或文风要求，留空使用默认提示词。</h:p>
+          <h:label class="field">专业术语表<h:textarea id="llm_glossary" rows="3" maxlength="16000" placeholder="每行一条，如 gradient boosting = 梯度提升"/></h:label>
+          <h:p class="hint">最多 200 条。仅将待译内容中匹配的术语发给翻译模型。大写缩写区分大小写。</h:p>
         </h:div>
         <h:details class="form-section"><h:summary>高级选项</h:summary><h:div class="details-body">
           <h:label class="field">思考模式<h:select id="llm_reasoning">

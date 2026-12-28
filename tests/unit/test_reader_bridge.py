@@ -84,7 +84,7 @@ for(const type of protocol.ACTION_TYPES){
   assert.equal(await parent.receiveMessage({name:'action',data:{id:7,type}}),'done');
 }
 assert.deepEqual(actions.map(action=>action.type),
-      ['locate','copy-latex','excel','save-ocr-edits','translation-mode','reader-scroll','selection-locate','selection-clear','annotation-save']);
+      ['locate','copy-latex','copy-code','excel','save-ocr-edits','translation-mode','reader-scroll','selection-locate','selection-clear','annotation-save']);
 assert.throws(()=>parent.receiveMessage({name:'action',data:{type:'execute'}}),/不支持/);
 frame.isConnected=false;
 assert.equal(parent.receiveMessage({name:'ready'}).available,false);
@@ -279,7 +279,7 @@ const body={dataset:{},append:()=>{}};
 const document={body,querySelectorAll:()=>[],querySelector:()=>null,
  addEventListener:(name,callback)=>listeners.set(name,callback),
  dispatchEvent:event=>{sent.push(event);listeners.get(event.type)?.(event);},
- createElement:()=>({nodeType:1,dataset:{},classList:{add:()=>{}},addEventListener:()=>{},
+ createElement:()=>({nodeType:1,dataset:{},style:{},classList:{add:()=>{}},addEventListener:()=>{},
    matches:selector=>selector==='button[data-action="copy-latex"]',select:()=>{},remove:()=>{}}),execCommand:()=>true};
 const window={addEventListener:(name,callback)=>windowListeners.set(name,callback)};
 globalThis.document=document;globalThis.window=window;
@@ -323,6 +323,7 @@ def test_offline_page_reports_missing_native_navigation_instead_of_silent_noop()
     run_offline_js("""
 await assert.rejects(window.PaperLoomOffline.action({type:'locate',block:'p1'}),/Zotero/);
 await window.PaperLoomOffline.action({type:'copy-latex',text:'x^2'});
+await window.PaperLoomOffline.action({type:'copy-code',text:'return x'});
 body.dataset.readerBridgeState='error';body.dataset.readerBridgeError='Module failed';
 await assert.rejects(window.PaperLoomOffline.action({type:'locate'}),/Module failed/);
 """)

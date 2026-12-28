@@ -4,17 +4,20 @@ from __future__ import annotations
 from collections import defaultdict
 import hashlib
 import logging
+import math
 from pathlib import Path
 import re
 
 import fitz
 
 from app.models.ir import Block, BlockType
+from app.parsing.reading_flow import CAPTION
 
 logger = logging.getLogger(__name__)
-_NUMBERED_FIGURE = re.compile(
-    r"^\s*(?:(?:Extended Data\s+)?Fig(?:ure)?\.?\s*\d+(?:\s*[.|:：]|\s*$)|图\s*\d+\b)",
-    re.I,
+_CHINESE_LABEL = re.compile(r"^\s*[图圖]\s*\d+\s+\S")
+_BARE_LABEL = re.compile(
+    r"^\s*(?:(?:extended\s+data|supplement(?:ary|al)?)\s+)?fig(?:ure)?\.?\s*S?\d+[a-z]?\s+"
+    r"(?!(?:shows?|depicts?|presents?|displays?|illustrates?|is|was|and|or|in|of|from|for)\b)\S", re.I,
 )
 _CAPTION_LABELS = {"figure_title", "figure_caption"}
 _PAGE_FURNITURE = {BlockType.PAGE_HEADER, BlockType.PAGE_FOOTER, BlockType.PAGE_NUMBER}
@@ -28,16 +31,19 @@ def uses_caption_recovery(data: dict) -> bool:
     )
 
 
-def _numbered_caption(block: Block) -> bool:
-    return (
-        block.type in {BlockType.CAPTION, BlockType.FOOTNOTE}
-        and bool(_NUMBERED_FIGURE.match(block.content.text or ""))
-    )
+def numbered_figure(block: Block) -> bool:
+    if block.type not in {BlockType.CAPTION, BlockType.FOOTNOTE}:
+        return False
+    text = block.content.text or ""
+    label = CAPTION.match(text)
+    return bool((label and label["kind"].lower() not in {"table", "表"})
+                or _CHINESE_LABEL.match(text)
+                or (block.type is BlockType.CAPTION and _BARE_LABEL.match(text)))
 
 
 def _continuation(blocks: list[Block], left: Block) -> list[Block]:
     return [
-        block for block in blocks if block.id != left.id and not _numbered_caption(block)
+        block for block in blocks if block.id != left.id and not numbered_figure(block)
         and block.layout_label in _CAPTION_LABELS | {"vision_footnote", "footnote"}
         and len(block.bbox) == 4 and (block.content.text or "").strip()
         and (len(block.content.text.strip()) >= 24 or block.bbox[3] - block.bbox[1] >= .035)
@@ -99,7 +105,7 @@ def _group(blocks: list[Block], captions: tuple[Block, ...], other_captions: lis
             continue
 
         figure_label = (
-            (block.layout_label in _CAPTION_LABELS and not _numbered_caption(block)
+            (block.layout_label in _CAPTION_LABELS and not numbered_figure(block)
              and box.y0 >= chart_top - .023)
             or (block.layout_label == "vision_footnote" and box.y0 >= chart_top)
         )
@@ -128,17 +134,28 @@ def _group(blocks: list[Block], captions: tuple[Block, ...], other_captions: lis
     return min(panels, key=lambda block: block.order), members, clip
 
 
-def _crop(page: fitz.Page, normalized: fitz.Rect) -> tuple[bytes, list[float]]:
+def crop_figure(page: fitz.Page, normalized: fitz.Rect, *, trim_header=False, max_scale=4.) -> tuple[bytes, list[float]]:
+    if (not all(math.isfinite(v) and 0 <= v <= 1 for v in normalized)
+            or normalized.is_empty or page.rotation or page.rect.is_empty):
+        raise ValueError("Invalid or rotated figure bounds")
     to_page = fitz.Matrix(page.rect.width, page.rect.height)
     clip = normalized * to_page
-    if normalized.y0 < .08:
+    if trim_header and normalized.y0 < .08:
         for kind, coordinates in page.get_bboxlog():
             rule = fitz.Rect(coordinates)
             if (kind in {"fill-path", "stroke-path"} and rule.width > .85 * page.rect.width
                     and rule.y1 < .08 * page.rect.height and rule.height <= 1.5
                     and clip.y0 <= rule.y1 <= clip.y0 + 4):
                 clip.y0 = rule.y1 + .75
-    pixmap = page.get_pixmap(clip=clip, dpi=288, alpha=False, annots=False)
+    # Bound raster memory for large scientific posters and malformed page sizes.
+    if clip.is_empty:
+        raise ValueError("Empty figure crop")
+    scale = min(max_scale, 4800 / max(clip.width, clip.height),
+                math.sqrt(12_000_000 / (clip.width * clip.height)))
+    pixmap = page.get_pixmap(clip=clip, matrix=fitz.Matrix(scale, scale), alpha=False, annots=False)
+    if pixmap.width < 2 or pixmap.height < 2 or (
+            pixmap.is_unicolor and min(pixmap.pixel(0, 0)) >= 250):
+        raise ValueError("No recoverable figure in this region")
     return pixmap.tobytes("png"), list(clip * ~to_page)
 
 
@@ -161,7 +178,7 @@ def recover_composite_figures(
                 page = document[number - 1]
                 if page.rotation or abs(size[0] / size[1] / (page.rect.width / page.rect.height) - 1) > .03:
                     continue
-                anchors = [block for block in page_blocks if _numbered_caption(block) and len(block.bbox) == 4]
+                anchors = [block for block in page_blocks if numbered_figure(block) and len(block.bbox) == 4]
                 caption_groups = [(anchor, *_continuation(page_blocks, anchor)) for anchor in anchors]
                 claimed = set()
                 for captions in caption_groups:
@@ -177,7 +194,10 @@ def recover_composite_figures(
                     ids = members | {caption.id for caption in captions}
                     if claimed & ids:
                         continue
-                    content, bbox = _crop(page, clip)
+                    try:
+                        content, bbox = crop_figure(page, clip, trim_header=True)
+                    except (ValueError, RuntimeError, OverflowError):
+                        continue
                     name = hashlib.sha256(content).hexdigest()[:24] + ".png"
                     relative = f"assets/media/{name}"
                     target = output / relative

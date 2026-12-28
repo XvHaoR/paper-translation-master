@@ -4,6 +4,29 @@
   // A session owns only the browser/action connection. Appearance and source
   // navigation have separate lifetimes and cannot unregister these callbacks.
   PL.ReaderSession = {
+    async legacyPrograms(folder) {
+      // Older translations omitted algorithm sections, but the source OCR
+      // still exists next to the HTML. Send only matching bounded fragments
+      // and neighbour IDs to this document, never the whole state file.
+      try {
+        const path = PathUtils.join(folder, "translation-state.json");
+        if ((await IOUtils.stat(path)).size > 16 * 1024 * 1024) return [];
+        const blocks = (await IOUtils.readJSON(path)).originals;
+        if (!Array.isArray(blocks) || blocks.length > 20000) return [];
+        let budget = 512000;
+        return blocks.map(b => {
+          const id = String(b.id || "").slice(0,160);
+          const text = b.content?.text;
+          if (typeof text !== "string" || text.length > 100000 || text.length > budget ||
+              !(/^(algorithm|algorithm_body|pseudo_?code|code_block)$/i.test(b.layout_label) ||
+                /^\s*(?:algorithm|算法|演算法)\s*[A-Z]?\d+/i.test(text) ||
+                /^\s*(?:inputs?|requires?|输入|輸入)\s*[:：]/i.test(text) && text.includes("\n"))) return {id};
+          budget -= text.length;
+          return {id, type:b.type, layout_label:b.layout_label, page:b.page,
+            bbox:Array.isArray(b.bbox) ? b.bbox.slice(0,4) : [], content:{text}};
+        });
+      } catch (_) { return []; } // Legacy metadata is optional.
+    },
     matches(state, frame = state.frame) {
       return !!state.uri && frame === state.frame &&
         frame?.currentURI?.spec?.split("#")[0] === state.uri.split("#")[0];
@@ -25,10 +48,13 @@
         let annotations = [];
         try { annotations = PL.ReaderAnnotations?.list(state) || []; }
         catch (error) { Zotero.logError(error); }
-        return { view: PL.ReaderUI.viewOptions(state), css: PL.readerStyle, annotations, uiStrings: PL.uiStrings };
+        const legacyPrograms = this.matches(state,frame) ? state.legacyPrograms : [];
+        return { view: PL.ReaderUI.viewOptions(state), css: PL.readerStyle, annotations, uiStrings: PL.uiStrings, legacyPrograms };
       };
     },
     unbind(state) {
+      state.navigation?.reset();
+      state.legacyPrograms = null;
       PL.ReverseSelection.clear(state);
       PL.ScrollSync.unbind(state);
       if (state.frame) { delete state.frame._paperloomAction; delete state.frame._paperloomOptions; delete state.frame._paperloomFind; }

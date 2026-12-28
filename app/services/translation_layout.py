@@ -79,13 +79,14 @@ def signature(fragment):
     return hashlib.sha256(re.sub(r'>\s+<', '><', fragment).strip().encode()).hexdigest()
 
 
-def synchronize(saved: Path, old_ocr: Path, new_ocr: Path, output: Path, replacements=None) -> dict:
+def synchronize(saved: Path, old_ocr: Path, new_ocr: Path, output: Path, replacements=None, *, tables_only=False) -> dict:
     from app.services.translation_export import reader_page, EXPORT_VERSION, _safe_html
     from app.services.offline_reader import copy_runtime
     from app.rendering.markdown_exporter import render_markdown, SKIP_TYPES
     from app.rendering.paper_blocks import block_html
     from app.models.ir import BlockType, BlockContent, SourceInfo
-    from app.services.translator import TRANSLATABLE_TYPES
+    from app.services.translator import translatable
+    from app.services.table_translation import apply_translation, TABLE_REVISION
 
     manifest = json.loads((saved / "manifest.json").read_text(encoding="utf-8"))
     previous = json.loads((old_ocr / "manifest.json").read_text(encoding="utf-8"))
@@ -151,15 +152,13 @@ def synchronize(saved: Path, old_ocr: Path, new_ocr: Path, output: Path, replace
     replacements = replacements or {}
     for ident, newer in new_blocks.items():
         original, target = source_by_id.get(ident), translated_by_id.get(ident)
-        requires_text = newer.type.value in TRANSLATABLE_TYPES and bool((newer.content.text or "".join(newer.content.items or [])).strip())
+        requires_text = translatable(newer.model_dump(mode="json"))
         equal = original and target and matches(original, newer) and ident not in missing_before
         pair = newer.model_copy(deep=True)
         output_block = newer.model_copy(deep=True)
         if ident in replacements or not requires_text:
             if ident in replacements:
-                output_block.content.text = replacements[ident]
-                if newer.type is BlockType.LIST:
-                    output_block.content.items = replacements[ident].splitlines()
+                apply_translation(output_block, replacements[ident])
             for fragments in (targets, sources):
                 if fragments is not None:
                     fragments.pop(ident, None)
@@ -217,5 +216,9 @@ def synchronize(saved: Path, old_ocr: Path, new_ocr: Path, output: Path, replace
               "pending_blocks": pending, "pending_new_blocks": missing_now, "complete": all_current}
     if all_current:
         result["ocr_revision"] = current["source_revision"]
+    if tables_only:
+        if not all_current:
+            raise ValueError("原文或译文已更新，请先更新译文")
+        result["table_translation"] = TABLE_REVISION
     (output / "manifest.json").write_bytes(canonical(result))
     return {"changed": True, "pending": pending, "artifact": result, "output": str(output)}

@@ -4,9 +4,10 @@
 输出为通用 GitHub 风格 Markdown（公式 `$...$` / `$$...$$`，由查看方渲染）。
 """
 from html.parser import HTMLParser
+import re
 
 from app.models.ir import Block, BlockType
-from app.rendering.markdown_util import clean_latex, strip_math_delimiters, normalize_bare_math
+from app.rendering.markdown_util import clean_latex, clean_table_html, strip_math_delimiters, normalize_bare_math
 
 SKIP_TYPES = {
     BlockType.PAGE_NUMBER,
@@ -18,8 +19,6 @@ SKIP_TYPES = {
 
 def heading_level(text: str) -> int:
     """与 html_renderer._heading_level 一致："1." → h2，"1.1" → h3。"""
-    import re
-
     m = re.match(r"^(\d+(?:\.\d+)*)", (text or "").strip())
     depth = m.group(1).count(".") if m else 0
     return min(2 + depth, 6)
@@ -85,7 +84,7 @@ def html_table_to_markdown(html: str) -> str | None:
 
 def _render_block(b: Block) -> str | None:
     c = b.content
-    if b.source.raw_ref == "native-layout" and c.text:
+    if b.source.raw_ref == "native-layout" and c.text and b.type not in (BlockType.CODE, BlockType.ALGORITHM):
         import html as html_escape
         c = c.model_copy(deep=True)
         c.text = html_escape.escape(c.text, quote=False)
@@ -115,13 +114,18 @@ def _render_block(b: Block) -> str | None:
         if not latex:
             return None
         num = (c.note or "").strip().strip("()")
-        if num and num.isdigit():
+        from app.parsing.equation_labels import LABEL
+        if LABEL.fullmatch(num) and r"\tag" not in latex:
             return f"$$\n{latex}\n\\tag{{{num}}}\n$$"
         return f"$$\n{latex}\n$$"
     if t is BlockType.EQUATION_INLINE:
         latex = clean_latex(strip_math_delimiters(c.latex or "")).strip()
         return f"${latex}$" if latex else None
     if t is BlockType.TABLE:
+        # A pipe grid cannot encode merged cells. Keep a safe inline HTML
+        # table in Markdown (also used by the OCR editor) to avoid shifted data.
+        if c.html and re.search(r"\b(?:row|col)span\s*=\s*['\"]?(?!1\b)\d", c.html, re.I):
+            return clean_table_html(c.html)
         md = html_table_to_markdown(c.html or "")
         if md:
             return md
@@ -129,11 +133,15 @@ def _render_block(b: Block) -> str | None:
         return f"```html\n{c.html or ''}\n```"
     if t is BlockType.FIGURE:
         path = (c.image_path or "").strip()
-        return f"![图 {b.page}]({path})" if path else None
+        return f"![图 {b.page}]({path})" if path else (c.text or None)
     if t is BlockType.CAPTION:
         return (c.text or "").strip() or None
-    if t is BlockType.CODE:
-        return f"```\n{c.text or ''}\n```"
+    if t in (BlockType.CODE, BlockType.ALGORITHM):
+        if not (c.text or "").strip() and c.image_path:
+            return f"![原图 {b.page}]({c.image_path})"
+        fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", c.text or "")), default=0))
+        tag = "pseudocode" if t is BlockType.ALGORITHM else ""
+        return f"{fence}{tag}\n{c.text or ''}\n{fence}"
     if t in (BlockType.REFERENCE, BlockType.FOOTNOTE):
         return (c.text or "").strip() or None
     return None
@@ -149,6 +157,7 @@ def render_markdown(blocks: list[Block]) -> str:
         return block.type is BlockType.FOOTNOTE and block.placement != "manual"
     ordered = [b for b in ordered if not endnote(b)] + [b for b in ordered if endnote(b)]
     notes_started = False
+    abstract_started = False
     for b in ordered:
         if b.type in SKIP_TYPES:
             continue
@@ -159,9 +168,16 @@ def render_markdown(blocks: list[Block]) -> str:
             out.append(f"\n<!-- p.{b.page} -->\n")
         prev_page = b.page
         line = _render_block(b)
+        if b.type is BlockType.HEADING and (b.content.text or "").strip(" .:：\n").casefold() in {
+                "abstract", "summary", "摘要", "要旨", "résumé", "resumen", "zusammenfassung"}:
+            abstract_started = True
+        if b.type is BlockType.ABSTRACT and line:
+            body = re.sub(r"^\s*Abstract\b[.:：\s]*", "", line.removeprefix("## Abstract").lstrip(), flags=re.I)
+            line = body if abstract_started else ("## Abstract\n\n" + body).rstrip()
+            abstract_started = True
         if not line:
             continue
-        out.append(line)
+        out.append(line if b.type in (BlockType.CODE, BlockType.ALGORITHM) else normalize_bare_math(line))
         if b.quality.needs_review and b.quality.warnings:
             out.append(f"<!-- ⚠ 需核对：{'；'.join(b.quality.warnings[:2])} -->")
-    return normalize_bare_math("\n\n".join(out).strip()) + "\n"
+    return "\n\n".join(out).strip() + "\n"

@@ -152,6 +152,41 @@ function imageViewer(doc) {
   return dialog;
 }
 
+// Exported controls have lost their DOM listeners. Older saved pages also
+// predate the code-copy action. Keep the exported file entirely self-contained.
+function copyExportedProgram(doc, button) {
+  const code = button.closest(".pl-program")?.dataset.codeSource;
+  if (!code || button.dataset.copying) return;
+  const area = doc.createElement("textarea");
+  area.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+  area.value = code;
+  doc.body.append(area);
+  const label = button.textContent;
+  try {
+    area.select();
+    if (!doc.execCommand("copy")) throw new Error();
+    button.dataset.copying = "true";
+    button.textContent = "✓ " + label;
+    doc.defaultView.setTimeout(() => {
+      button.textContent = label;
+      delete button.dataset.copying;
+    }, 1200);
+  }
+  catch {
+    // If a browser blocks clipboard access, select the actual source,
+    // including TeX and indentation, for keyboard copy.
+    area.style.cssText = "display:block;width:100%;box-sizing:border-box;font:inherit";
+    area.readOnly = true;
+    button.closest(".pl-program-head").after(area);
+    area.addEventListener("blur", () => area.remove(), {once:true});
+    area.focus();
+    area.select();
+    return;
+  }
+  area.remove();
+  button.focus({preventScroll:true});
+}
+
 function bind(doc) {
   if (doc.__paperHTMLBound) return;
   doc.__paperHTMLBound = true;
@@ -161,7 +196,9 @@ function bind(doc) {
     const button = event.target.closest?.("[data-paper-zoom]");
     if (!button) return;
     event.stopPropagation(); event.preventDefault();
-    const source = button.closest(".paper-media").querySelector(".pl-target img");
+    const source = button.closest(".pl-program-original")?.querySelector("img")
+      || button.closest(".paper-media")?.querySelector(".pl-target img");
+    if (!source) return;
     const dialog = imageViewer(doc), image = dialog.querySelector("img");
     image.src = source.currentSrc || source.src; image.alt = source.alt || "论文完整图片";
     if (!dialog.open) dialog.showModal();
@@ -169,6 +206,12 @@ function bind(doc) {
   // A downloaded HTML document has no source PDF controller. Plain paragraph
   // selection stays local; links, formulas and table controls still work.
   if (doc.body.dataset.paperStandalone === "true") doc.addEventListener("click", event => {
+    const copy = event.target.closest?.('.pl-program-head button[data-action="copy-code"]');
+    if (copy) {
+      event.preventDefault(); event.stopPropagation();
+      copyExportedProgram(doc, copy);
+      return;
+    }
     if (event.target.closest?.(".pl-block") && !event.target.closest?.("a,button,input,textarea,select")) event.stopPropagation();
   }, true);
 }
@@ -246,6 +289,7 @@ function exportPage(doc, assets = "assets") {
   root.querySelectorAll(".pl-reverse-overlay,#paperloom-reverse-style").forEach(node=>node.remove());
   delete body.dataset.reverseSelectionMatch;
   root.querySelectorAll(".pl-block-tools,.pl-math-copy,.pl-edit-fields,.pl-editor-bar,#pl-editor-data,script[src$='ocr_editor.js'],style[id^='MJX']").forEach(node => node.remove());
+  root.querySelectorAll('nav [data-action="export-tables"]').forEach(node => node.remove());
   root.querySelectorAll("dialog").forEach(node => { node.removeAttribute("open"); node.querySelector("img")?.removeAttribute("src"); });
   root.querySelectorAll("[data-latex]").forEach(node => {
     const display = node.classList.contains("math-display") || node.closest(".pl-block")?.dataset.blockType === "equation_block";

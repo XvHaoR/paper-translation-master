@@ -4,7 +4,15 @@
 
 在 Zotero 里并排读论文原文和译文。选中段落可以回到 PDF，发现图注错位可以移回图下，记不清论文标题时可以用中文描述找回读过的段落。识别结果与译文保存为 Zotero 附件，下次打开可直接阅读。
 
-**当前推荐版本为 0.8.6 正式版。** 本次更新改进了上下文翻译和失败段落补译，增加了原文与译文查找。升级时请运行完整包内的安装脚本，并安装包内 XPI。已有识别结果可以继续使用。
+**OCR 融合版 0.8.7 Beta 2 已开放测试。** 此分支提供本地 OCR、云端 OCR 和直接解析 PDF。新增伪代码识别、论文导航、专业术语表和结构化表格翻译。本地飞桨支持按页续跑。已有译文可在「更多 → 补译表格」中补译。
+
+[Windows x64 测试包](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.7-beta.2/PTM-087B2-Windows.zip) · [Apple 芯片 Mac 测试包](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.7-beta.2/PTM-087B2-macOS-arm64.zip) · [测试说明与校验值](https://github.com/XvHaoR/paper-translation-master/releases/tag/v0.8.7-beta.2)
+
+测试版需要手动安装。退出 Zotero，完整解压，运行 Windows 的 `Install.cmd` 或 Mac 的 `Install.command`，然后在 Zotero 中安装同目录的 XPI。请保留运行目录。自定义本地 OCR 环境的项目目录应指向新版 `runtime`，Python 路径沿用模型环境。Mac 完整包未在实机上验证。
+
+[主分支](https://github.com/XvHaoR/paper-translation-master/tree/main)维护独立的本地解析版。两版使用相同的 Zotero 插件 ID，无法同时启用。切换前请保留原有完整包和快照。
+
+**融合版当前推荐的稳定版本为 0.8.6。** 本次更新改进了上下文翻译和失败段落补译，增加了原文与译文查找。升级时请运行完整包内的安装脚本，并安装包内 XPI。已有识别结果可以继续使用。
 
 本机 Codex MCP 支持查看已保存的解析结果和译文。Codex 提出的 OCR 文本、类型、条目标题或摘要修改，由你在 Zotero 中批准后保存。[Codex MCP 连接与审批](docs/CODEX_MCP.md)
 

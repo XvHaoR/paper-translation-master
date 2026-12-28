@@ -13,7 +13,12 @@ import unicodedata
 import xml.etree.ElementTree as ET
 
 from app.models.ir import Block, BlockType
+from app.parsing.equation_labels import attach_equation_labels
 from app.parsing.page_strategy import normalize_bbox
+from app.parsing.reading_flow import associate_captions, classify_front_matter
+
+# Shared by the server job key, IR cache and idempotent evidence repairs.
+SEMANTIC_VERSION = "html-semantics-v6"
 
 
 def _normalized(text):
@@ -69,29 +74,6 @@ def _groups(blocks, raw):
             block.source.regions = lookup[key]
 
 
-def _formula_numbers(blocks):
-    for number in blocks:
-        if number.layout_label != "formula_number" or len(number.bbox) != 4:
-            continue
-        label = unicodedata.normalize("NFKC",number.content.text or "").strip().strip("() ")
-        if not re.fullmatch(r"[A-Za-z]?\d+[A-Za-z]?", label):
-            continue
-        candidates = []
-        for formula in blocks:
-            if formula.type is not BlockType.EQUATION_BLOCK or formula.page != number.page or len(formula.bbox) != 4:
-                continue
-            overlap = min(formula.bbox[3], number.bbox[3]) - max(formula.bbox[1], number.bbox[1])
-            # Reject another column or a formula on a different line.
-            gap = max(0, number.bbox[0] - formula.bbox[2], formula.bbox[0] - number.bbox[2])
-            same_column = (number.bbox[0] < .5) == ((formula.bbox[0]+formula.bbox[2])/2 < .5)
-            if overlap >= -.006 and gap < .42 and same_column and number.bbox[2] > (formula.bbox[0]+formula.bbox[2])/2:
-                candidates.append((gap + abs((formula.bbox[1]+formula.bbox[3]-number.bbox[1]-number.bbox[3])/2), formula))
-        if candidates:
-            closest = min(candidates, key=lambda item: item[0])[1]
-            if not closest.content.note:
-                closest.content.note = label
-
-
 def _abstracts(blocks):
     positions = [i for i,b in enumerate(blocks) if b.type is BlockType.ABSTRACT]
     if len(positions) < 2:
@@ -103,12 +85,16 @@ def _abstracts(blocks):
             block.type = BlockType.ABSTRACT
 
 
-def _split_heading(block, page):
+def _split_heading(block, page, native_lines=None):
     if block.type is not BlockType.PARAGRAPH or len(block.bbox) != 4 or not (block.content.text or "").strip():
         return [block]
     import fitz
     rect = fitz.Rect(*[block.bbox[i]*[page.rect.width,page.rect.height][i%2] for i in range(4)])
-    lines = [line for region in page.get_text("dict", clip=rect).get("blocks", []) for line in region.get("lines", [])]
+    if native_lines is None:
+        native_lines = _page_lines(page)
+    lines = [line for line in native_lines
+             if (rect.x0 <= (line["bbox"][0]+line["bbox"][2])/2 <= rect.x1
+                 and rect.y0 <= (line["bbox"][1]+line["bbox"][3])/2 <= rect.y1)]
     heading = []
     for line in lines:
         spans = [s for s in line["spans"] if s["text"].strip()]
@@ -137,8 +123,10 @@ def _split_heading(block, page):
     title.layout_label = "pdf_verified_heading"
     title.heading_level = 2
     title.content.text = original[:boundary].strip()
-    title.bbox = [rect.x0/page.rect.width,min(l["bbox"][1] for l in heading)/page.rect.height,
-                  rect.x1/page.rect.width,max(l["bbox"][3] for l in heading)/page.rect.height]
+    title.bbox = [rect.x0/page.rect.width,max(0,min(l["bbox"][1] for l in heading)/page.rect.height),
+                  rect.x1/page.rect.width,min(1,max(l["bbox"][3] for l in heading)/page.rect.height)]
+    if title.bbox[3] >= block.bbox[3]:
+        return [block]
     title.source.regions = [{"page": block.page, "bbox": title.bbox}]
     title.source.text = title.content.text
     block.content.text = original[boundary:].lstrip(" \n\r")
@@ -147,6 +135,18 @@ def _split_heading(block, page):
     if len(block.source.regions) == 1:
         block.source.regions = [{"page": block.page, "bbox": block.bbox}]
     return [title, block]
+
+
+def _page_lines(page):
+    """One text-only pass per page avoids decoding figures for each paragraph."""
+    import fitz
+    if page.rotation:
+        return []
+    try:
+        data = page.get_text("dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)
+        return [line for region in data["blocks"] for line in region.get("lines", ())]
+    except (RuntimeError, ValueError):
+        return []
 
 
 def _table(block, page):
@@ -237,28 +237,53 @@ def prepare_blocks(blocks: list[Block], data: dict, doc_dir: Path, raw: dict | N
         path = doc_dir / "raw/parser-output.json"
         raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     _groups(blocks, raw)
-    _formula_numbers(blocks)
+    from app.parsing.pseudocode import recover_algorithms
+    blocks = recover_algorithms(blocks)
+    classify_front_matter(blocks, set(), explicit_only=True)
     _abstracts(blocks)
+    associate_captions(blocks, unassigned_only=True)
     document = None
     try:
         if (doc_dir / "original.pdf").is_file():
             import fitz
             document = fitz.open(doc_dir / "original.pdf")
+        if not data.get("editor_prepared"):
+            from app.parsing.algorithm_tables import recover_algorithm_tables
+            from app.parsing.parallel_tables import recover_parallel_tables
+            blocks = recover_algorithm_tables(blocks, document)
+            blocks = recover_parallel_tables(blocks, document)
+        attach_equation_labels(blocks, document)
         from app.services.ocr_output_guard import guard_ocr_blocks
         blocks = guard_ocr_blocks(blocks, document, doc_dir)
         from app.services.inline_semantics import recover_inline_prose
         blocks = recover_inline_prose(blocks,document)
-        from app.services.prose_quality import repair_pdf_citations
+        parser = data.get("document", {}).get("parser", {})
+        if (not data.get("editor_prepared") and parser.get("name","").startswith("paddleocr-vl")
+                and parser.get("semantic_repair") != SEMANTIC_VERSION):
+            from app.parsing.ocr_gaps import recover_ocr_gaps
+            blocks = recover_ocr_gaps(blocks,document,data.get("pages") or [])
+        from app.services.prose_quality import repair_pdf_citations, repair_broken_words
         blocks = repair_pdf_citations(blocks,document)
+        repair_broken_words(blocks, document)
         output = []
+        page = lines = None
+        page_no = None
         for block in blocks:
-            page = document[block.page-1] if document and 1 <= block.page <= len(document) else None
+            if page_no != block.page:
+                page_no = block.page
+                page = document[block.page-1] if document and 1 <= block.page <= len(document) else None
+                lines = None
             if block.type is BlockType.TABLE:
-                _table(block,page)
+                try:
+                    _table(block,page)
+                except (ValueError, RuntimeError, IndexError):
+                    _warn(block, "无法核对 PDF 表格，保留识别结果")
             if block.type in (BlockType.EQUATION_BLOCK,BlockType.EQUATION_INLINE):
                 for issue in formula_issues(block.content.latex or ""):
                     _warn(block, issue)
-            output.extend(_split_heading(block,page) if page else [block])
+            if page and block.type is BlockType.PARAGRAPH and lines is None:
+                lines = _page_lines(page)
+            output.extend(_split_heading(block,page,lines) if page else [block])
         for order, block in enumerate(output):
             block.order = order
         return output

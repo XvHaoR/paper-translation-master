@@ -49,7 +49,7 @@ def _capture(page, box, doc_dir):
         if union_area and overlap / union_area > best_overlap:
             best, best_overlap = original, overlap / union_area
     scale = min(2.5, 2400 / max(best.width, best.height))
-    pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=best, alpha=False)
+    pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=best, alpha=False, annots=False)
     data = pixmap.tobytes("png")
     path = doc_dir / "assets" / "crops" / (hashlib.sha256(data).hexdigest()[:24] + ".png")
     path.parent.mkdir(parents=True, exist_ok=True)

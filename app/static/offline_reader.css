@@ -12,6 +12,52 @@ body { margin: 12px auto; padding: 0 18px; line-height: 1.6; }
 .pl-source + .pl-target { padding-top: 6px; }
 .pl-block-tools { top: -12px; font-size: 11px; gap: 4px; }
 .pl-block-tools button { font: inherit; padding: 1px 4px; }
+.pl-program { color:CanvasText; border:1px solid color-mix(in srgb,CanvasText 18%,transparent); border-radius:7px; overflow:hidden; }
+.pl-program-head { display:flex; gap:.6em; align-items:center; justify-content:space-between; padding:.5em .9em;
+  background:color-mix(in srgb,CanvasText 5%,Canvas); font: .84em system-ui,sans-serif; }
+.pl-program-head button { font:inherit; padding:.22em .65em; }
+.pl-program-original { margin:.6em 1em 0; font: .84em system-ui,sans-serif; }
+.pl-program-original summary { cursor:pointer; color:LinkText; }
+.pl-program-original a[data-paper-zoom] { display:block; cursor:zoom-in; }
+.pl-program-original img { display:block; height:auto; max-width:100%; margin:.8em auto; background:white; }
+.pl-program-body { white-space:pre-wrap; tab-size:4; overflow-wrap:anywhere; font:.9em/1.8 ui-monospace,Consolas,monospace;
+  padding:.7em 1em .85em; text-align:left; }
+.pl-program-line:hover { background:color-mix(in srgb,Highlight 10%,transparent); }
+.pl-step-sequence { padding-inline-start:.8em; border-inline-start:2px solid color-mix(in srgb,CanvasText 25%,transparent); }
+.pl-step { display:grid; grid-template-columns:2ch minmax(0,1fr); gap:.7em; margin-block:.45em; }
+.pl-step p { margin-block:0; }
+.pl-step > span { font-variant-numeric:tabular-nums; text-align:end; }
+.pl-program-legacy :is(.pl-target,.pl-source) { white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; }
+.pl-program-legacy .pl-program { margin-bottom:.45em; }
+.pl-block .paper-warning { font: .82em/1.55 system-ui,sans-serif; color:light-dark(#865213,#f6cb8b); margin:.35em 0; }
+.pl-block .paper-warning summary { cursor:pointer; width:fit-content; }
+.pl-block :is(.pl-source,.pl-target) { overflow-wrap:anywhere; }
+.paper-equation { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.65em; align-items:center; }
+.paper-equation-number { font-size:.86em; font-variant-numeric:tabular-nums; }
+/* A clipped accessibility overlay can extend the scrollable width of a
+   whole paragraph. Keep its MathML available to assistive technology. */
+.pl-block mjx-assistive-mml { max-width:1px!important; max-height:1px!important; }
+.math-inline.pl-wide-math[data-latex] {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.5em;
+  margin:.4em 0; align-items:center; min-width:0;
+}
+.math-inline.pl-wide-math[data-latex] > mjx-container {
+  display:block!important; overflow-x:auto; overflow-y:hidden; padding:.45em 0; min-width:0;
+}
+.math-inline.pl-wide-math[data-latex] > .pl-math-copy {
+  position:static; opacity:1; padding:3px 6px; color:inherit;
+}
+.pl-block :is(th,td) { overflow-wrap:normal; }
+body:not(.pl-paper-reader) .pl-block[data-block-type="table"] table {
+  display:table; width:100%; line-height:1.45; font-size:.9em; border-block:2px solid #788898;
+}
+body:not(.pl-paper-reader) .pl-block[data-block-type="table"] :is(.pl-target,.pl-source) {
+  overflow-x:auto;
+}
+body:not(.pl-paper-reader) .pl-block table :is(th,td) {
+  border:0; border-bottom:1px solid #8884; padding:.46em .64em; text-align:start;
+}
+body:not(.pl-paper-reader) .pl-block table tr:first-child { background:#8492aa12; font-weight:600; }
 /* Keep copy controls out of the MathJax viewport, including on older snapshots
    that positioned the button below the formula inside an overflow:auto box. */
 .math-display[data-latex] {

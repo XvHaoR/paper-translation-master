@@ -9,7 +9,7 @@
   let draft = structuredClone(initial), history = [], editing = false, busy = false;
   const labels = {document_title:"论文标题",heading:"章节标题",paragraph:"正文",abstract:"摘要",
     figure_caption:"图注",table_caption:"表注",list:"列表",equation_block:"公式",equation_inline:"行内公式",
-    table:"表格",code:"代码",reference:"参考文献",footnote:"脚注",authors:"作者",figure:"图片"};
+    table:"表格",code:"代码",algorithm:"伪代码",reference:"参考文献",footnote:"脚注",authors:"作者",figure:"图片"};
   const sections = new Map(Array.from(document.querySelectorAll(".pl-block")).map(node => [node.dataset.blockId, node]));
   const blocks = new Map(payload.blocks.map(block => [block.id, block]));
   const main = document.querySelector("main"), positions = new Map();

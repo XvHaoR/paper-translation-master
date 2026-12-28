@@ -15,9 +15,19 @@ if __name__ == "__main__":
             manifest = json.loads((ocr/"manifest.json").read_text(encoding="utf-8"))
             previous = Path(request["translation"])
             pair = json.loads((previous/"manifest.json").read_text(encoding="utf-8"))
-            if manifest["source_revision"] != request["revision"] or pair.get("layout_revision") != request["revision"] or set(pair.get("pending_blocks", [])) != set(request["texts"]):
+            tables_only = request.get("tables_only") is True
+            if tables_only:
+                from app.services.table_translation import needs_translation
+                source = json.loads((ocr/"source.json").read_text(encoding="utf-8"))
+                expected = {b["id"] for b in source["blocks"] if needs_translation(b)}
+                valid = (pair.get("ocr_revision") == request["revision"] and pair.get("complete")
+                         and not pair.get("pending_blocks") and not pair.get("table_translation") and expected)
+            else:
+                expected = set(pair.get("pending_blocks", []))
+                valid = pair.get("layout_revision") == request["revision"]
+            if manifest["source_revision"] != request["revision"] or not valid or expected != set(request["texts"]):
                 raise ValueError("原文或译文已更新，请重新打开")
-            result = synchronize(previous, ocr, ocr, Path(request["output"]), request["texts"])
+            result = synchronize(previous, ocr, ocr, Path(request["output"]), request["texts"], tables_only=tables_only)
             Path(request["result"]).write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
             sys.exit(0)
         artifact = prepare_or_save(Path(request["saved"]), Path(request["output"]), Path(request["workspace"]), request)

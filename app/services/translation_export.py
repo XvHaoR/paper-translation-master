@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import threading
 import zipfile
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,14 +19,15 @@ from app.config import artifact_path
 from app.models.ir import Block, BlockType
 from app.rendering.html_renderer import render_official_markdown
 from app.rendering.markdown_exporter import render_markdown
-from app.rendering.markdown_util import markdown_table_to_html, normalize_bare_math
+from app.rendering.markdown_util import normalize_bare_math
 from app.services import translator
+from app.services.table_translation import TABLE_REVISION, apply_translation, table_html
 from app.services.figure_export import export_figures
 from app.services.figure_recovery import uses_caption_recovery
 from app.services.offline_reader import render_sections, copy_runtime
 
-EXPORT_VERSION = 14
-FIGURE_RECOVERY_VERSION = 2
+EXPORT_VERSION = 15
+FIGURE_RECOVERY_VERSION = 3
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -68,15 +70,18 @@ def _export_blocks(data: dict, doc_dir: Path, output: Path) -> list[Block]:
                 from app.parsing.page_strategy import map_label_to_block_type
                 block.type = BlockType(map_label_to_block_type(block.layout_label))
         if block.type is BlockType.TABLE and not block.content.html:
-            block.content.html = markdown_table_to_html(block.content.text or "") or ""
+            block.content.html = table_html(raw.get("content") or {})
         if block.type is BlockType.LIST and not block.content.text:
             block.content.text = "\n".join(block.content.items or [])
-        if block.type not in (BlockType.CODE, BlockType.EQUATION_BLOCK, BlockType.EQUATION_INLINE):
+        blocks.append(block)
+    from app.parsing.pseudocode import recover_algorithms, restore_prepared
+    blocks = restore_prepared(blocks) if data.get("editor_prepared") else recover_algorithms(blocks)
+    for block in blocks:
+        if block.type not in (BlockType.CODE, BlockType.ALGORITHM, BlockType.EQUATION_BLOCK, BlockType.EQUATION_INLINE):
             if block.content.text:
                 block.content.text = normalize_bare_math(block.content.text)
             if block.content.items:
                 block.content.items = [normalize_bare_math(item) for item in block.content.items]
-        blocks.append(block)
     if data.get("editor_prepared") or data.get("document", {}).get("parser", {}).get("name") in {"pymupdf-layout", "mineru"}:
         # These images already contain the user's corrected composite figures.
         # Re-running grouping here could recreate a deliberately deleted panel.
@@ -113,7 +118,8 @@ def reader_page(title: str, language: str, markdown: str, original: str | None =
     translated = original is not None
     filename = "translation.md" if translated else "ocr.md"
     label = "译文" if translated else "OCR"
-    content = render_sections(blocks, originals, _safe_html, target_html=target_html, source_html=source_html) if blocks is not None else _safe_html(markdown)
+    content = render_sections(blocks, originals, _safe_html, target_html=target_html, source_html=source_html,
+                              language=language) if blocks is not None else _safe_html(markdown)
     controls = ('<button type="button" data-translation-mode="bilingual">逐段双语</button> '
                 '<button type="button" data-translation-mode="translation">仅译文</button>') if translated and blocks is not None else ""
     return f'''<!DOCTYPE html><html lang="{html.escape(language, quote=True)}"><head>
@@ -209,8 +215,11 @@ def create_translation(doc_dir: Path, config: dict, cache: translator.TranslateC
     identity.update(translator.translation_profile(config))
     if source_dir:
         identity["ocr_revision"] = hashlib.sha256(source).hexdigest()
+    eligible = [b for b in data.get("blocks", []) if translator.translatable(b, include_tables=not cache_only)]
     if not cache_only:
         identity["paper_translation"] = translator.PAPER_TRANSLATION_REVISION
+        if any(b.get("type") == "table" for b in eligible):
+            identity["table_translation"] = TABLE_REVISION
     if force:
         import secrets
         if revision is not None and (not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{24,64}", revision)):
@@ -220,15 +229,24 @@ def create_translation(doc_dir: Path, config: dict, cache: translator.TranslateC
     target = doc_dir / "translations" / export_id
     with _locks_guard:
         lock = _locks.setdefault(str(target), threading.Lock())
-    with lock:
+    with lock, ExitStack() as cleanup:
         if (target / "bundle.zip").is_file() and (target / "manifest.json").is_file():
             return {**json.loads((target / "manifest.json").read_text(encoding="utf-8")), "cached": True}
         if not translator.translate_enabled(config):
             raise ValueError("翻译未配置：请在 论文翻译大师 翻译设置填写服务地址与模型")
-        # Translator consumes IR on disk. Normalized list text must also be visible
-        # there, so translate_batch handles items-only lists itself.
-        wanted = [b["id"] for b in data.get("blocks", [])
-                  if b.get("type") in translator.TRANSLATABLE_TYPES and translator._block_text(b)]
+        # Plan from the exact same normalized blocks that will be published.
+        # OCR repairs can introduce new headings or reclaim split algorithms.
+        # Keep this private plan outside both the attachment and the input IR.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix=".export-", dir=target.parent)))
+        blocks = _export_blocks(data, input_dir, staging)
+        prepared = [block.model_dump(mode="json") for block in blocks]
+        wanted = [b["id"] for b in prepared if translator.translatable(b, include_tables=not cache_only)]
+        plan_dir = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix=".plan-", dir=target.parent)))
+        meta = dict(data.get("document") or {})
+        meta["id"] = meta.get("id") or input_dir.name
+        (plan_dir / "document.json").write_text(json.dumps({"document":meta, "blocks":prepared}, ensure_ascii=False),
+                                                encoding="utf-8")
         if not wanted and data.get("document", {}).get("parser", {}).get("name") == "pymupdf-layout":
             raise ValueError("直接解析结果没有可翻译的文字。请对扫描页使用本地或云端 OCR。")
         if force:
@@ -239,30 +257,29 @@ def create_translation(doc_dir: Path, config: dict, cache: translator.TranslateC
                     return cache.get("revision:" + identity["revision"] + ":" + key)
                 def put(self, key, value):
                     cache.put("revision:" + identity["revision"] + ":" + key, value)
-            result = translator.translate_batch(input_dir, wanted, config, FreshCache())["results"]
+                def put_many(self, values):
+                    prefix = "revision:" + identity["revision"] + ":"
+                    cache.put_many({prefix + key: value for key, value in values.items()})
+            result = translator.translate_batch(plan_dir, wanted, config, FreshCache())["results"]
         elif cache_only:
             def offline_only(*_args, **_kwargs):
                 raise ValueError("旧译文缓存不完整，无法只升级显示；原译文已保留")
-            result = translator.translate_batch(input_dir, wanted, config, cache, http_post=offline_only,
+            result = translator.translate_batch(plan_dir, wanted, config, cache, http_post=offline_only,
                                                 reuse_legacy_cache=True)["results"]
         else:
-            result = translator.translate_batch(input_dir, wanted, config, cache)["results"]
+            result = translator.translate_batch(plan_dir, wanted, config, cache)["results"]
         errors = {bid: result.get(bid, {}).get("error", "缺少译文") for bid in wanted
                   if not result.get(bid, {}).get("text", "").strip()}
         if errors:
             raise IncompleteTranslation(errors)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(prefix=".export-", dir=target.parent))
         try:
-            blocks = _export_blocks(data, input_dir, staging)
             original = render_markdown(blocks)
             translated = []
             for block in blocks:
                 copy = block.model_copy(deep=True)
-                if block.id in result:
-                    copy.content.text = result[block.id]["text"]
-                    if copy.type is BlockType.LIST:
-                        copy.content.items = copy.content.text.splitlines()
+                if block.id in result and not ("cells" in result[block.id] and block.type is not BlockType.TABLE):
+                    item = result[block.id]
+                    apply_translation(copy, item.get("cells", item["text"]))
                 translated.append(copy)
             markdown = render_markdown(translated)
             # Persist pairs so later classification changes can be applied

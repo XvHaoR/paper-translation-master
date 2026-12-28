@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+import bleach
+
 # 危险 TeX 命令：渲染前禁用（方案 §11.4）
 DANGEROUS_TEX_PATTERNS = [
     re.compile(r"\\input\b"),
@@ -155,6 +157,16 @@ def check_latex_renderable(latex: str) -> bool:
     if stripped in ("\\", "{", "}"):
         return False
     return True
+
+
+def clean_table_html(value: str) -> str:
+    return bleach.clean(
+        value,
+        tags={"table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td", "p", "span",
+              "br", "sub", "sup", "strong", "em", "b", "i", "code"},
+        attributes={"td": ["colspan", "rowspan"], "th": ["colspan", "rowspan"]},
+        strip=True,
+    )
 
 
 def markdown_table_to_html(text: str) -> str | None:

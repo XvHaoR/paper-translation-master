@@ -194,10 +194,14 @@
       const uri = Services.io.newFileURI(Zotero.File.pathToFile(path)).spec;
       const replaceFrame = state.uri !== uri || !state.frame;
       let schema = state.exportSchema;
+      let legacyPrograms = [];
       if (replaceFrame) {
         schema = null;
         try { schema = (await IOUtils.readJSON(PathUtils.join(PathUtils.parent(path), "manifest.json"))).schema; }
         catch (_) { /* The saved page can supply its own metadata. */ }
+        if (kind === "translate" && schema > 0 && schema < 15) {
+          legacyPrograms = await PL.ReaderSession.legacyPrograms(PathUtils.parent(path));
+        }
         if (state.loadRequest !== request) return;
       }
       // Commit the new document only after asynchronous preparation succeeds.
@@ -209,6 +213,7 @@
       if (replaceFrame) {
         this.unbindFrame(state);
         state.exportSchema = schema;
+        state.legacyPrograms = legacyPrograms;
         this.clearHighlight(state);
         state.lastLocated = null;
         state.frame?.remove();
@@ -303,13 +308,15 @@
     locate(state, data, navigate = true) { return PL.Comparison.locate(state, data, navigate); },
     async process(reader, kind, mode) {
       const source = Zotero.Items.get(reader.itemID);
+      const tablesOnly = kind === "translate-tables";
+      if (tablesOnly) kind = "translate";
       const force = kind === "force-ocr" || kind === "force-translate";
       if (force) kind = kind.slice("force-".length);
       const state = this.states.get(reader), request = Symbol("reader-task");
       const selection = state?.loadRequest;
       if (state) state.taskView = request;
-      if (kind === "translate" && !force) PL.Tasks.enqueue(source, "title", reader._window).catch(error => PL.alert(reader._window, error));
-      const saved = await PL.Tasks.enqueue(source, kind, reader._window, { force, mode });
+      if (kind === "translate" && !force && !tablesOnly) PL.Tasks.enqueue(source, "title", reader._window).catch(error => PL.alert(reader._window, error));
+      const saved = await PL.Tasks.enqueue(source, kind, reader._window, { force, mode, tablesOnly });
       if (!PL.alive || !state || this.states.get(reader) !== state || state.taskView !== request || state.loadRequest !== selection) return;
       await this.showSaved(reader, saved, kind);
     },

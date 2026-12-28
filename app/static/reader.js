@@ -951,7 +951,7 @@
       try { MathJax.typesetPromise(); } catch (e) { /* 忽略 */ }
     }
   }
-  function renderTranslation(blockId, text) {
+  function renderTranslation(blockId, text, isTable) {
     var el = document.getElementById(blockId);
     if (!el) return;
     var old = el.querySelector(".pb-translation");
@@ -960,10 +960,27 @@
     var div = document.createElement("div");
     div.className = "pb-translation";
     div.dataset.translationFor = blockId;
-    div.appendChild(renderMathText(text || ""));
+    if (isTable) {
+      // Tables arrive as a sanitized local template with escaped translations.
+      // Recreate only known table elements, never import remote attributes.
+      var template = document.createElement("template");
+      template.innerHTML = text;
+      function append(parent, node) {
+        if (node.nodeType === 3) parent.appendChild(renderMathText(node.data));
+        if (node.nodeType !== 1 || !/^(TABLE|CAPTION|THEAD|TBODY|TFOOT|TR|TH|TD|P|SPAN|BR|SUB|SUP|STRONG|EM|B|I|CODE)$/.test(node.tagName)) return;
+        var copy = document.createElement(node.localName);
+        if (/^(TH|TD)$/.test(node.tagName)) {
+          copy.rowSpan = node.rowSpan;
+          copy.colSpan = node.colSpan;
+        }
+        node.childNodes.forEach(function (child) { append(copy, child); });
+        parent.appendChild(copy);
+      }
+      template.content.childNodes.forEach(function (child) { append(div, child); });
+    } else div.appendChild(renderMathText(text || ""));
     // Official Markdown wiring may put the block id directly on a semantic
     // element such as p/h2/li.  A div child would be invalid HTML there.
-    if (/^(P|H[1-6]|LI)$/.test(el.tagName)) el.insertAdjacentElement("afterend", div);
+    if (/^(P|H[1-6]|LI|TABLE)$/.test(el.tagName)) el.insertAdjacentElement("afterend", div);
     else el.appendChild(div);
     typesetMath();
   }
@@ -985,7 +1002,6 @@
     if (trRunning) return;
     var langTo = $("#tr-lang").value.trim() || "zh";
     var blocks = translateableBlocks();
-    if (!blocks.length) { trLog("没有可翻译的文本块"); return; }
     trRunning = true; trCancel = false;
     trController = new AbortController();
     $("#tr-start").disabled = true;
@@ -996,8 +1012,16 @@
     var total = blocks.length;
     try {
       var info = await (await fetch("/api/documents/" + docId + "/translate-info")).json();
+      if (info && Array.isArray(info.tables)) {
+        blocks = blocks.concat(blocksData.filter(function (b) { return b.type === "table" && info.tables.includes(b.id); }));
+      }
       if (info && info.total_units > 0) total = info.total_units;
     } catch (e) { /* 统计接口失败时退回块数 */ }
+    if (!blocks.length) {
+      trRunning = false; trController = null;
+      $("#tr-start").disabled = false; $("#tr-cancel").disabled = true;
+      trLog("没有可翻译的文本块"); return;
+    }
     trLog("翻译中 0/" + total + " 语义段...");
     var BATCH = 16;
     for (var i = 0; i < blocks.length; i += BATCH) {
@@ -1008,7 +1032,7 @@
         Object.keys(res).forEach(function (bid) {
           var r = res[bid];
           if (r && r.text) {
-            renderTranslation(bid, r.text);
+            renderTranslation(bid, r.text, !!r.cells);
             // 合并单元一次返回多块译文:按单元计数进度,不重复计
             var uid = r.unit || bid;
             if (!seenUnits[uid]) { seenUnits[uid] = 1; done++; }
@@ -1040,7 +1064,7 @@
             var res2 = await runTranslationBatch(ids2, langTo);
             Object.keys(res2).forEach(function (bid) {
               var r = res2[bid];
-              if (r && r.text) { renderTranslation(bid, r.text); failed = failed.filter(function (x) { return x !== bid; }); }
+              if (r && r.text) { renderTranslation(bid, r.text, !!r.cells); failed = failed.filter(function (x) { return x !== bid; }); }
             });
           } catch (e2) { trError("重试批次失败: " + e2.message); }
         }

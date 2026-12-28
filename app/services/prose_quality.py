@@ -31,7 +31,11 @@ def _native_flow(block,document,cache):
         number=region.get('page',block.page);box=region.get('bbox',[])
         if len(box)!=4 or not 1<=number<=len(document):continue
         page=document[number-1]
-        if number not in cache:cache[number]=page.get_text('rawdict')
+        if page.rotation:continue
+        if number not in cache:
+            import fitz
+            cache.clear()
+            cache[number]=page.get_text('rawdict',flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
         for source in cache[number]['blocks']:
             for line in source.get('lines',[]):
                 added=False
@@ -106,3 +110,56 @@ def repair_pdf_citations(blocks,document):
             if warning not in block.quality.warnings:block.quality.warnings.append(warning)
             block.quality.needs_review=True
     return blocks
+
+
+_BREAK_WORD = re.compile(r"(?<![\w/-])([A-Za-z]{2,})-([ \t\r\n]+)([a-z]{2,})(?!\w)")
+
+
+def repair_broken_words(blocks, document):
+    """Use an attested spelling, never a dictionary guess or an edited block.
+
+    OCR commonly inserts a space after a line-end hyphen. A prefix may also
+    be an intentional suspended compound, or part of a formula or URL.
+    """
+    if document is None:
+        return
+    from app.parsing.reading_flow import vocabulary
+    candidates = []
+    for block in blocks:
+        if block.type not in {BlockType.PARAGRAPH, BlockType.ABSTRACT, BlockType.CAPTION}:
+            continue
+        original = block.content.text or ""
+        if _BREAK_WORD.search(original):
+            candidates.append((block, original))
+    if not candidates:
+        return
+    from collections import Counter
+    words = Counter()
+    for page in document:
+        try:
+            words.update(vocabulary(page.get_text("text")))
+        except (ValueError, RuntimeError):
+            continue
+    for block, original in candidates:
+        protected = markdown_protected_ranges(original)
+        changes = []
+        for match in _BREAK_WORD.finditer(original):
+            a, b = match.span()
+            if any(a < right and b > left for left, right in protected):
+                continue
+            left, _, right = match.groups()
+            if right in {"and", "or", "to", "versus", "but", "as", "of", "the"}:
+                continue
+            plain, compound = left + right, left + "-" + right
+            joined, hyphenated = words[plain.lower()], words[compound.lower()]
+            if bool(joined) == bool(hyphenated):
+                continue
+            new = compound if hyphenated else plain
+            changes.append((a, b, new, {"method": "pdf-word-evidence", "before": match[0],
+                                        "after": new, "occurrences": joined or hyphenated}))
+        if changes:
+            for a, b, new, evidence in reversed(changes):
+                block.content.text = block.content.text[:a] + new + block.content.text[b:]
+                block.content.text_repairs.insert(0, evidence)
+            block.source.text = block.source.text or original
+            block.source.method = SourceMethod.MIXED

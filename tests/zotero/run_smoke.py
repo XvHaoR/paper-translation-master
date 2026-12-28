@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -113,6 +114,15 @@ def main():
     conversion.ir.blocks.append(Block(id="smoke-table-caption", type=BlockType.CAPTION, page=1, order=999,
         layout_label="table_title", content=BlockContent(text="Table 1. Example recognition scores.")))
     next(block for block in conversion.ir.blocks if block.id=="smoke-equation").order=990
+    if args.unified_package:
+        conversion.ir.blocks.append(Block(id="smoke-algorithm", type=BlockType.UNKNOWN, page=1, order=1004,
+            bbox=[.1,.76,.55,.9], layout_label="algorithm",
+            content=BlockContent(text="Algorithm 1: Token scan\nInput: $X$\nfor k in X do\n    return $x_k$\nend")))
+        from app.models.ir import QualityInfo
+        conversion.ir.blocks.append(Block(id="smoke-svm", type=BlockType.PARAGRAPH, page=1, order=1005,
+            bbox=[.1,.91,.75,.93], layout_label="text",
+            quality=QualityInfo(needs_review=True, warnings=["Synthetic OCR check"]),
+            content=BlockContent(text="We tested the support vector machine (SVM) at 18.2%.")))
     (conversion.doc_dir / "document.json").write_text(conversion.ir.model_dump_json(), encoding="utf-8")
     real_artifact = json.loads(args.real_ocr_fixture.read_text(encoding="utf-8")) if args.real_ocr_fixture else None
     legacy_migration = None
@@ -122,7 +132,6 @@ def main():
         # can replace that mutable cache, so never borrow the developer's live
         # workspace during migration tests. Snapshot it into this test run.
         import hashlib
-        import re
         from app.services.translation_export import create_ocr_export
         source_directory = Path(real_artifact["pdf"]).parent
         document_id = real_artifact["manifest"]["document_id"]
@@ -213,7 +222,14 @@ def main():
         calls["llm"] += 1
         prompt = args[3][0]["content"]
         inputs = translator.parse_batch_output(prompt.split("\n请把每条")[0], 10000)
-        return "\n".join(f"[ID:{i}] 中文译文：{text}" for i, text in inputs.items())
+        # Prefix *every* logical paragraph. A single prefix before [[B0]]
+        # is discarded on splitting and leaves all the English blocks
+        # untouched, which correctly triggers the untranslated-echo guard.
+        def mock_output(text):
+            if "[[B0]]" in text:
+                return re.sub(r"(\[\[B\d+\]\])\s*", r"\1 中文译文：", text)
+            return "中文译文：" + text
+        return "\n".join(f"[ID:{i}] {mock_output(text)}" for i, text in inputs.items())
 
     translator.translate_batch = lambda *a, **kw: original(*a, **({"http_post": fake_http} | kw))
     if args.unified_package:
@@ -260,6 +276,9 @@ def main():
                 "achieving high fidelity on equations and tables while preserving paragraph structure for machine translation.",
                 "我们提出了一个支持公式的文档阅读基准。该方法结合原生文本提取与视觉语言识别，保留表格、公式和段落结构。",
             )
+            # Deliberate numerical error to test both review notices on one block.
+            text = text.replace("We tested the support vector machine (SVM) at 18.2%.",
+                                "我们测试了支持向量机（SVM），结果为 19.2%。")
             return {"choices": [{"message": {"content": text}}]}
 
         @app.post("/fixture/v1/responses")

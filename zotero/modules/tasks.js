@@ -26,18 +26,18 @@
       if (item.isAttachment() && item.attachmentContentType === "application/pdf") return item;
       throw new Error("请选择带 PDF 的文献，或直接选中 PDF 附件");
     },
-    enqueue(source, kind, window = Zotero.getMainWindow(), { force = false, batch = null, mode = PL.Recognition?.defaultMode(), language = PL.language() } = {}) {
+    enqueue(source, kind, window = Zotero.getMainWindow(), { force = false, batch = null, mode = PL.Recognition?.defaultMode(), language = PL.language(), tablesOnly = false } = {}) {
       if (kind !== "title" && PL.Editing.jobs.has(PL.Store.key(source))) return Promise.reject(new Error("请等待 OCR 修改保存完成"));
-      const key = `${PL.Store.key(source)}/${kind}/${language}/${mode || ""}/${force ? "force" : "process"}`;
+      const key = `${PL.Store.key(source)}/${kind}/${language}/${mode || ""}/${tablesOnly ? "tables" : force ? "force" : "process"}`;
       if (this.pending.has(key)) return this.pending.get(key);
       const preceding = kind === "translate" && [...this.running, ...this.queue].filter(work => work.kind === "ocr" && work.source.id === source.id).pop();
       const prerequisite = preceding || null;
       const promise = new Promise((resolve, reject) => {
-        const task = { source, kind, language, window, key, force, mode, batch, resolve, reject, prerequisite };
+        const task = { source, kind, language, window, key, force, mode, batch, resolve, reject, prerequisite, tablesOnly };
         this.queue.push(task);
-        if (PL.config?.unified && mode === "local" && (kind === "ocr" ||
+        if (!tablesOnly && PL.config?.unified && mode === "local" && (kind === "ocr" ||
             kind === "translate" && !PL.Store.get(source)?.ocr?.attachmentID)) PL.LocalOCRControl?.reserve(task);
-        if (kind !== "title") PL.Store.set(source, kind, { state: "queued", message: "等待处理" }, language);
+        if (kind !== "title" && !tablesOnly) PL.Store.set(source, kind, { state: "queued", message: "等待处理" }, language);
       });
       this.pending.set(key, promise);
       this.drain();
@@ -63,14 +63,14 @@
       PL.UI.refreshTasks();
       try {
         if (task.prerequisite?.error || task.prerequisite?.cancelled) throw task.prerequisite.error || new Error("前置识别已取消");
-        if (task.kind !== "title") PL.Store.set(task.source, task.kind, { state: "processing", message: "正在处理" }, task.language);
+        if (task.kind !== "title" && !task.tablesOnly) PL.Store.set(task.source, task.kind, { state: "processing", message: "正在处理" }, task.language);
         const result = await (task.kind === "title" ? PL.TitleTranslations.translate(task)
           : task.kind === "ocr" ? this.ocrCore(task) : this.translateCore(task));
         task.resolve(result);
       }
       catch (error) {
         task.error = error;
-        if (!task.cancelled && task.kind !== "title") PL.Store.set(task.source, task.kind, { state: "failed", message: error.message }, task.language);
+        if (!task.cancelled && task.kind !== "title" && !task.tablesOnly) PL.Store.set(task.source, task.kind, { state: "failed", message: error.message }, task.language);
         task.reject(error);
       }
       finally {
@@ -201,6 +201,19 @@
       this.check(task);
       const previousRevision = PL.Store.get(task.source)?.forceNextTranslation?.[task.language];
       const force = !!(task.force || previousRevision);
+      if (task.tablesOnly) {
+        if (!PL.config?.unified || !saved || !latestSource?.sourceRevision || saved.ocrRevision !== latestSource.sourceRevision)
+          throw new Error(PL.t("解析原文已更新，可在「更多」中更新译文"));
+        const path = PathUtils.parent(await saved.attachment.getFilePathAsync());
+        const manifest = await IOUtils.readJSON(PathUtils.join(path, "manifest.json"));
+        if (manifest.ocr_revision !== latestSource.sourceRevision || manifest.pending_blocks?.length || !manifest.complete)
+          throw new Error(PL.t("解析原文已更新，可在「更多」中更新译文"));
+        if (manifest.table_translation) throw new Error(PL.t("当前译文已包含表格翻译"));
+        await PL.Service.ensure();
+        task.serviceURL = PL.Service.url?.();
+        await PL.Editing.uploadSource(task, latestSource, latestSource.sourceRevision);
+        return PL.Editing.retranslate(task, latestSource, saved, manifest);
+      }
       if (saved && !force && !PL.Editing.stale(PL.Store.get(task.source), task.language)) {
         PL.Store.set(task.source, "translate", { ...saved, attachment: undefined, state: "ready", message: "" }, task.language);
         return saved;

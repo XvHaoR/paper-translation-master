@@ -92,11 +92,13 @@
           const first = [...panel.querySelectorAll("button,input,select")].find(el => !el.disabled && !el.hidden);
           first?.focus({preventScroll:true});
         });
-        if (name !== "font-menu") panel.addEventListener("click",event => {
+        if (name !== "font-menu" && name !== "outline-menu") panel.addEventListener("click",event => {
           if (event.target.closest("button")) closeMenus(true);
         });
         return panel;
       };
+      const outline = popover(PL.t("导航"),"outline-menu");
+      state.navigation = PL.ReaderNavigation.create(state,outline,tools.querySelector('[data-action="outline-menu"]'),html,closeMenus);
       const find = makeButton(tools,PL.t("查找"),() => state.find.open(),"find");
       state.find = PL.ReaderFindBar.create(state, shell, find, html, closeMenus);
       const font = popover(PL.t("字号"),"font-menu"), exports = popover(PL.t("导出"),"export-menu"), more = popover(PL.t("更多"),"more-menu");
@@ -148,6 +150,7 @@
       makeButton(more,PL.t("查看已保存译文"),() => PL.ReaderUI.load(reader,"translate"),"show-translation");
       if (PL.config?.unified) {
         makeButton(more,PL.t("重新识别"),() => PL.ReaderUI.process(reader,"force-ocr",state.recognitionSelect.value),"force-ocr");
+        makeButton(more,PL.t("补译表格"),() => PL.ReaderUI.process(reader,"translate-tables"),"translate-tables");
       }
       makeButton(more,PL.t("更新译文"),() => {
         const record = PL.Store.get(Zotero.Items.get(reader.itemID));
@@ -226,13 +229,14 @@
           button.title=PL.t("在对照模式下同步 PDF 和 解析／译文的位置，开关会自动记住");
         }
         button.disabled = (["ocr", "force-ocr"].includes(action) && active)
-          || (["translate", "update-translation"].includes(action) && (active?.kind === "translate" ||
+          || (action === "translate-tables" && (!hasOCR || !hasTranslation || !!active || PL.Editing.stale(record)))
+          || (["translate", "update-translation", "translate-tables"].includes(action) && (active?.kind === "translate" ||
               PL.Tasks.queue.some(task => task.kind === "translate" && task.source.id === source.id)))
           || (["bilingual", "translation-only"].includes(action) && (readingTranslation ? legacy : !hasTranslation))
           || (["show-translation","clear-translation","update-translation"].includes(action) && !hasTranslation)
           || (["show-ocr","clear-ocr","edit-ocr"].includes(action) && !hasOCR)
           || (["edit-ocr","clear-ocr","clear-translation"].includes(action) && !!active)
-          || (action === "find" && !state.saved)
+          || (["find","outline-menu"].includes(action) && !state.saved)
           || (["export", "export-html", "export-tables", "export-menu"].includes(action) && !state.saved)
           || (["sync-scroll","block-compare"].includes(action) && !canCompare);
         if (["bilingual", "translation-only", "block-compare"].includes(action)) button.title = legacy

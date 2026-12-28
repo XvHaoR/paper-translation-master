@@ -188,6 +188,7 @@ class JobStore:
     @staticmethod
     def _job_key(document_id: str, options: ConvertOptions) -> str:
         from app.parsing.reading_flow import PARSER_VERSION
+        from app.services.paper_semantics import SEMANTIC_VERSION
 
         return "|".join(
             [
@@ -198,7 +199,8 @@ class JobStore:
                 options.pages or "all",
                 "force" if options.force else "cached",
                 (mineru_client.CACHE_VERSION + ":" + options.mineru_connection.cache_key
-                 if options.mineru_connection else PARSER_VERSION if options.ocr_mode == "layout" else ""),
+                 if options.mineru_connection else PARSER_VERSION if options.ocr_mode == "layout" else
+                 SEMANTIC_VERSION if options.ocr_mode in {"cloud", "official"} else ""),
             ]
         )
 
@@ -220,8 +222,11 @@ class JobStore:
             for existing in self.jobs.values():
                 if existing.get("job_key") != job_key:
                     continue
+                completed = existing.get("state") in ("ready", "needs_review")
+                # Have the orchestrator validate completed local OCR against
+                # the active model, page range and any interrupted replacement.
                 if existing.get("state") not in ("failed", "cancelled") and not (
-                    options.force and existing.get("state") in ("ready", "needs_review")
+                    completed and (options.force or options.ocr_mode == "official")
                 ):
                     self._cleanup_temp_upload(pdf_path)
                     return str(existing["id"])
@@ -628,6 +633,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/settings/test")
     def test_translation_api(body: dict):
+        from app.services.translation_glossary import Glossary
         from app.services.translator import (DEFAULT_SETTINGS, build_batch_prompt, http_chat, load_settings,
                                              parse_batch_output, translate_enabled, translation_messages,
                                              translation_options, translation_prompt)
@@ -640,9 +646,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             language = config.get("lang_to") or "zh"
             options = translation_options(config)
             prompt = translation_prompt(config)
+            glossary = Glossary.from_settings(config)
             def call(messages):
                 return http_chat(config["llm_base_url"], config.get("llm_api_key", ""), config["llm_model"],
-                                 translation_messages(messages, prompt), **options)
+                                 translation_messages(messages, prompt, glossary.prompt("We measured leaf area. The fitted coefficient was")), **options)
 
             samples = [{"_body": "We measured leaf area."}, {"_body": "The fitted coefficient was [[EQ0]]."}]
             response = call([{"role": "user", "content": build_batch_prompt(samples, "", language)}])
@@ -705,6 +712,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         profile = translation_profile(config)
         temperature = profile.pop("temperature", None)
         prompt = translation_prompt(config)
+        from app.services.translation_glossary import Glossary
+        glossary = Glossary.from_settings(config)
         for text in texts:
             language = "en" if len(re.findall(r"[\u3400-\u9fff]", text)) >= max(2, len(text.strip()) * .12) else "zh"
             key = cache_key("search-excerpt-v1", text, config["llm_model"], language,
@@ -716,7 +725,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         {"role":"system","content":f"Translate this academic excerpt into {language}. Return only the translation."},
                         {"role":"user","content":text}]
                     value = http_chat(config["llm_base_url"], config["llm_api_key"], config["llm_model"],
-                                      translation_messages(messages, prompt), **options)
+                                      translation_messages(messages, prompt, glossary.prompt(text)), **options)
                 except (OSError, ValueError) as exc:
                     raise HTTPException(502, str(exc)) from exc
                 translator_cache.put(key, value)
@@ -725,6 +734,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/zotero/translate-title")
     def translate_title_api(body: dict):
+        from app.services.translation_glossary import Glossary
         from app.services.translator import (http_chat, load_settings, translate_enabled, translation_messages,
                                              translation_options, translation_prompt)
 
@@ -745,7 +755,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 {"role": "user", "content": title.strip()},
             ]
             text = http_chat(config["llm_base_url"], api_key, config["llm_model"],
-                             translation_messages(messages, translation_prompt(config)),
+                             translation_messages(messages, translation_prompt(config), Glossary.from_settings(config).prompt(title)),
                              connection_attempts=4, **translation_options(config))
         except Exception as exc:
             detail = str(exc)
@@ -758,7 +768,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/documents/{doc_id}/translate-info")
     async def translate_info(doc_id: str):
         """翻译单元统计(合并后的语义段数),供前端显示进度。"""
-        from app.services.translator import TRANSLATABLE_TYPES, _block_text, build_units
+        from app.services.translator import translatable, build_units
 
         doc_dir = store.dir_for(doc_id)
         if not doc_dir:
@@ -768,11 +778,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "文档数据不存在")
         blocks = json.loads(doc_file.read_text(encoding="utf-8")).get("blocks", [])
         units = build_units(blocks)
-        translateable = sum(
-            1 for b in blocks
-            if b.get("type") in TRANSLATABLE_TYPES and _block_text(b)
-        )
-        return {"total_units": len(units), "translateable_blocks": translateable}
+        eligible = [b for b in blocks if translatable(b)]
+        tables = [b["id"] for b in eligible if b.get("type") == "table"]
+        return {"total_units": len(units) + len(tables), "translateable_blocks": len(eligible),
+                "tables": tables}
 
     @app.post("/api/documents/{doc_id}/translate")
     async def translate_doc(doc_id: str, body: dict):
@@ -888,13 +897,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         revision, ids, lang = body.get("revision"), body.get("blocks"), body.get("lang_to")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", doc_id) or not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision):
             raise HTTPException(400, "OCR 版本无效")
-        if not isinstance(ids, list) or not 0 < len(ids) <= 20000 or any(not isinstance(i, str) or len(i)>128 for i in ids):
+        tables_only = body.get("tables_only") is True
+        if not tables_only and (not isinstance(ids, list) or not 0 < len(ids) <= 20000 or any(not isinstance(i, str) or len(i)>128 for i in ids)):
             raise HTTPException(400, "待翻译段落无效")
         if not isinstance(lang, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,15}", lang):
             raise HTTPException(400, "目标语言无效")
         source = artifact_path(settings.workspace) / "edited-sources" / doc_id / revision
         if not (source / "document.json").is_file():
             raise HTTPException(404, "尚未上传此 OCR 版本")
+        if tables_only:
+            from app.services.table_translation import needs_translation
+            blocks = json.loads((source / "document.json").read_text(encoding="utf-8"))["blocks"]
+            ids = [b["id"] for b in blocks if needs_translation(b)]
+            if not ids:
+                return {"revision": revision, "texts": {}}
         config = {**load_settings(settings.workspace), "lang_to": lang}
         if not translate_enabled(config):
             raise HTTPException(400, "请先保存翻译配置")
@@ -903,7 +919,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if errors:
             from app.services.translation_export import IncompleteTranslation
             raise HTTPException(422, str(IncompleteTranslation(errors)))
-        return {"revision": revision, "texts": {i:results[i]["text"] for i in ids}}
+        return {"revision": revision, "texts": {i:results[i].get("cells", results[i]["text"]) for i in ids}}
 
     @app.post("/api/documents/{doc_id}/translations")
     async def save_translation(doc_id: str, body: dict):

@@ -25,7 +25,8 @@ _TYPES = {
     "page_footnote": T.FOOTNOTE, "footnote": T.FOOTNOTE, "aside_text": T.PARAGRAPH,
     "equation": T.EQUATION_BLOCK, "interline_equation": T.EQUATION_BLOCK,
     "image": T.FIGURE, "chart": T.FIGURE, "table": T.TABLE,
-    "code": T.CODE, "algorithm": T.CODE, "list": T.LIST, "index": T.LIST,
+    "code": T.CODE, "algorithm": T.ALGORITHM, "pseudocode": T.ALGORITHM,
+    "code_block": T.CODE, "list": T.LIST, "index": T.LIST,
 }
 _DECORATION = {"header", "footer", "page_number", "page_header", "page_footer"}
 _VISUAL = {"image", "table", "chart", "code", "algorithm"}
@@ -64,12 +65,16 @@ def _spans(spans):
     return "".join(text)
 
 
-def _text(node):
+def _text(node, *, verbatim=False):
     if "lines" in node:
+        if verbatim:
+            return "\n".join(_spans(line.get("spans")) for line in node["lines"])
         value = ""
         for line in node["lines"]:
             value = join_text(value, _spans(line.get("spans")).strip())
         return value
+    if verbatim:
+        return _spans(node.get("code_body") or node.get("content") or node.get("text", "")).strip("\r\n")
     return _spans(node.get("content", node.get("text", ""))).strip()
 
 
@@ -181,9 +186,17 @@ def _make_block(kind, node, box, page, ident, archive, folder, root):
         block_type = T.CAPTION
     else:
         block_type = _TYPES.get(kind, T.PARAGRAPH)
-    raw = _text(node)
+    if block_type is T.CODE and node.get("sub_type") in ("algorithm", "pseudocode"):
+        block_type = T.ALGORITHM
+    raw = _text(node, verbatim=block_type in (T.ALGORITHM, T.CODE))
     content = BlockContent(text=raw)
     warning = None
+    if block_type in (T.ALGORITHM, T.CODE) and box:
+        rect = pymupdf.Rect(*(box[i] * (page.rect.width if i % 2 == 0 else page.rect.height) for i in range(4)))
+        if not rect.is_empty:
+            content.image_path = _crop(page, rect, root, ident)
+            if not raw.strip():
+                warning = "只返回了原图，请核对伪代码。"
     if block_type in {T.FIGURE, T.TABLE, T.EQUATION_BLOCK}:
         spans = [s for line in node.get("lines", []) for s in line.get("spans", [])]
         if block_type is T.TABLE:

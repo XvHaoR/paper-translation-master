@@ -6,14 +6,22 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function tableRows(table) {
-    const rows = [];
+    const rows = [], occupied = [];
     for (const tr of table.rows) {
       const row = [];
       for (const cell of tr.cells) {
+        // Preserve column positions even though our SpreadsheetML is a flat
+        // text grid. Never duplicate values from a merged header or data cell.
+        while (occupied[row.length] > rows.length) row.push("");
         const copy = cell.cloneNode(true);
         copy.querySelectorAll("button").forEach(node => node.remove());
+        copy.querySelectorAll("br").forEach(node => node.replaceWith(" "));
         copy.querySelectorAll("[data-latex]").forEach(node => { node.textContent = node.dataset.latex; });
-        row.push((copy.textContent || "").replace(/\s+/g, " ").trim());
+        const text = (copy.textContent || "").replace(/\s+/g, " ").trim();
+        for (let i = 0; i < (cell.colSpan || 1); i++) {
+          occupied[row.length] = rows.length + (cell.rowSpan || table.rows.length);
+          row.push(i ? "" : text);
+        }
       }
       rows.push(row);
     }

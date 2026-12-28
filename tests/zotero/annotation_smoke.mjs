@@ -1,6 +1,18 @@
 export class PaperLoomAnnotationSmokeChild extends JSWindowActorChild {
   receiveMessage({name, data}) {
     const doc = this.document, win = this.contentWindow;
+    if (name === "program-layout") {
+      return (async () => {
+        await win.wrappedJSObject.MathJax.startup.promise;
+        const section = doc.querySelector('.pl-block[data-block-id="smoke-algorithm"]');
+        if (!section) return {};
+        const button = section.querySelector('button[data-action="copy-code"]');
+        if (data?.copy) button?.click();
+        return { selected:section.classList.contains("selected"), copy:!!button,
+          lines:section.querySelectorAll(".pl-program-line").length, math:section.querySelectorAll("mjx-container").length,
+          paired:!!section.querySelector(".pl-source"), source:section.querySelector(".pl-program")?.dataset.codeSource };
+      })();
+    }
     if (name === "find-shortcut") {
       doc.dispatchEvent(new win.KeyboardEvent("keydown", {key:"f",ctrlKey:true,bubbles:true,cancelable:true}));
       return true;

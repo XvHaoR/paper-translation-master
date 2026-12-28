@@ -63,11 +63,12 @@
     async retranslate(task, ocr, saved, manifest) {
       const revision = ocr.sourceRevision;
       const {texts} = await PL.Tasks.request(task, "POST", "/api/documents/" + encodeURIComponent(ocr.documentID) + "/translated-edits",
-        {revision,blocks:manifest.pending_blocks,lang_to:task.language});
+        {revision,blocks:manifest.pending_blocks,lang_to:task.language,tables_only:!!task.tablesOnly});
+      if (task.tablesOnly && !Object.keys(texts).length) throw new Error(PL.t("当前文献没有可翻译的表格文字"));
       const temp = Zotero.getTempDirectory(); temp.append("paperloom-sync"); temp.createUnique(Ci.nsIFile.DIRECTORY_TYPE, 0o700);
       try {
         const output = PathUtils.join(temp.path, "content");
-        const result = await this.worker({operation:"retranslate",revision,texts,output,
+        const result = await this.worker({operation:"retranslate",revision,texts,output,tables_only:!!task.tablesOnly,
           ocr:PathUtils.parent(await ocr.attachment.getFilePathAsync()),translation:PathUtils.parent(await saved.attachment.getFilePathAsync())}, temp.path);
         PL.Tasks.check(task);
         if ((await PL.Store.saved(task.source,"ocr"))?.sourceRevision !== revision ||

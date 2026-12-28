@@ -18,8 +18,8 @@
         if (typeof data.selectionText !== "string" || data.selectionText.length>20000) throw new Error(PL.t("选中文字过长"));
         return PL.ReaderUI.locate(state,{...data,highlight:"selection"});
       }
-      if (data.type === "copy-latex") {
-        if (typeof data.text !== "string" || data.text.length > 100000) throw new Error(PL.t("公式内容无效"));
+      if (data.type === "copy-latex" || data.type === "copy-code") {
+        if (typeof data.text !== "string" || data.text.length > 100000) throw new Error(PL.t("复制内容无效"));
         Zotero.Utilities.Internal.copyTextToClipboard(data.text);
         return true;
       }

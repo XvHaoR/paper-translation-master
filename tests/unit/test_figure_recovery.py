@@ -72,6 +72,11 @@ def test_full_figure_and_nested_panel_yield_one_image(source, tmp_path):
 
 def test_stacked_figures_keep_their_own_caption_and_asset(source, tmp_path):
     root, blocks, data = source
+    # The second chart must actually exist. A blank PDF region is not
+    # usable evidence for replacing two readable images with a crop.
+    with fitz.open(root / "original.pdf") as doc:
+        doc[0].draw_rect((70, 390, 510, 455), fill=(0, .6, 0))
+        doc.saveIncr()
     first = blocks[:4]
     first[3].bbox[2] = .91
     second = [
@@ -86,6 +91,69 @@ def test_stacked_figures_keep_their_own_caption_and_asset(source, tmp_path):
     assert figure_2.bbox[3] < caption_2.bbox[1] < figure_3.bbox[1] < figure_3.bbox[3] < caption_3.bbox[1]
     assert caption_2.anchor_id == figure_2.id and caption_3.anchor_id == figure_3.id
     assert figure_2.content.image_path != figure_3.content.image_path
+    assert not fitz.Pixmap(tmp_path / "output" / figure_3.content.image_path).is_unicolor
+
+
+def test_blank_composite_never_replaces_panel_assets(source, tmp_path):
+    root, blocks, data = source
+    for item in blocks[:5]:
+        item.bbox = [value / 2 + .61 if i % 2 else value for i, value in enumerate(item.bbox)]
+    out = tmp_path / "output"
+    result = export_figures(blocks[:5], data, root, out)
+    assert [b.id for b in result if b.type is BlockType.FIGURE] == ["left", "right"]
+
+
+@pytest.mark.parametrize("title", ["Supplementary Fig. S2 | Charts", "Extended Data Fig. 2a. Charts", "圖 2：示例"])
+def test_supplement_captions_can_recover_a_figure_from_a_footnote(source, tmp_path, title):
+    root, blocks, data = source
+    blocks[3].type = BlockType.FOOTNOTE
+    blocks[3].content.text = title
+    out = tmp_path / "output"
+    figure, first, second, body = export_figures(blocks, data, root, out)
+    assert first.type is BlockType.CAPTION
+    assert first.anchor_id == second.anchor_id == figure.id
+    assert body.id == "body"
+
+
+def test_missing_asset_uses_original_pdf_and_keeps_identity(source, tmp_path):
+    root, blocks, data = source
+    blocks[0].content.image_path = "assets/nonexistent.png"
+    out = tmp_path / "output"
+    figure, = export_figures(blocks[:1], data, root, out)
+    pixmap = fitz.Pixmap(out / figure.content.image_path)
+    assert pixmap.pixel(10, 10) == (255, 0, 0)
+    assert figure.id == "left" and figure.bbox == blocks[0].bbox
+    assert blocks[0].content.image_path == "assets/nonexistent.png"
+
+
+def test_ambiguous_legacy_directory_and_wrong_aspect_ratio_keep_placeholder(source, tmp_path):
+    from app.services.offline_reader import render_sections
+    from app.services.translation_export import _safe_html
+    root, blocks, data = source
+    blocks[0].content.image_path = "assets/"
+    data["pages"][0]["width"] = 400
+    result = export_figures(blocks[:1], data, root, tmp_path / "output")
+    assert result[0].quality.needs_review
+    html = render_sections(result, None, _safe_html)
+    assert "图片未能恢复" in html and 'data-block-id="left"' in html and "<img" not in html
+
+
+def test_same_asset_at_two_positions_has_two_source_anchors(source, tmp_path):
+    root, blocks, data = source
+    blocks[1].content.image_path = blocks[0].content.image_path
+    out = tmp_path / "output"
+    left, right = export_figures(blocks[:2], data, root, out)
+    assert left.id != right.id and left.bbox != right.bbox
+    assert left.content.image_path == right.content.image_path
+
+
+def test_caption_label_without_separator_is_not_a_prose_reference(source, tmp_path):
+    from app.services.figure_recovery import numbered_figure
+    root, blocks, data = source
+    blocks[3].content.text = "Fig. 1 Distribution of the measurements"
+    assert numbered_figure(blocks[3])
+    blocks[3].content.text = "Fig. 1 shows a plot of the measurements"
+    assert not numbered_figure(blocks[3])
 
 
 @pytest.mark.parametrize("blocker", ["different-caption", "table"])

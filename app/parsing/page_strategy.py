@@ -54,6 +54,11 @@ LAYOUT_LABEL_MAP = {
     "number": "page_number",
     "formula_number": "unknown",
     "code": "code",
+    "code_block": "code",
+    "algorithm": "algorithm",
+    "algorithm_body": "algorithm",
+    "pseudocode": "algorithm",
+    "pseudo_code": "algorithm",
     "header": "page_header",
     "page_header": "page_header",
     "footer": "page_footer",
@@ -115,6 +120,11 @@ CONTENT_LABELS = {
     "graph",
     "list",
     "code",
+    "code_block",
+    "algorithm",
+    "algorithm_body",
+    "pseudocode",
+    "pseudo_code",
 }
 
 # 父级结构容器：表达结构，不直接输出内容（§7.3）

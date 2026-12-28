@@ -27,8 +27,18 @@ def _candidates(page):
     lines = defaultdict(list)
     for word in words:
         lines[word[5:7]].append(word)
-    spans = [s for b in page.get_text("dict")["blocks"]
-             for line in b.get("lines", []) for s in line["spans"]]
+    # On typeset PDFs individual words may each have their own font run.
+    # Avoid decoding figures and scanning every run once per body line.
+    runs = defaultdict(list)
+    flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
+    for block in page.get_text("dict", flags=flags)["blocks"]:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                runs[int(span["origin"][1] // 12)].append(span)
+
+    def nearby(rect):
+        for band in range(int((rect.y0 - 3) // 12), int((rect.y1 + 3) // 12) + 1):
+            yield from runs.get(band, ())
     prose = []
     for row in lines.values():
         letters = [w for w in row if any(c.isalpha() for c in w[4])]
@@ -39,7 +49,8 @@ def _candidates(page):
             rect |= pymupdf.Rect(word[:4])
         if rect.width < page.rect.width * .14:
             continue
-        styles = [s for s in spans if pymupdf.Point(*s["origin"]) in (rect + (-1, -2, 1, 2))]
+        area = rect + (-1, -2, 1, 2)
+        styles = [s for s in nearby(rect) if pymupdf.Point(*s["origin"]) in area]
         size = median([s["size"] for s in styles]) if styles else rect.height
         color = max(styles, key=lambda s: len(s["text"]))["color"] if styles else 0
         prose.append((rect, size, color))
@@ -49,7 +60,7 @@ def _candidates(page):
             continue
         rect = pymupdf.Rect(word[:4])
         center = (rect.tl + rect.br) / 2
-        span = next((s for s in spans if center in pymupdf.Rect(s["bbox"])), None)
+        span = next((s for s in nearby(rect) if center in pymupdf.Rect(s["bbox"])), None)
         if not span:
             continue
         counter = Counter(rect, word[4], span["size"], span["color"])
