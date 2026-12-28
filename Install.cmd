@@ -1,13 +1,19 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-where py >nul 2>nul
-if errorlevel 1 (
-  python scripts\install_unified.py
+if exist "%~dp0python\python.exe" (
+  "%~dp0python\python.exe" -X utf8 "%~dp0install.py"
 ) else (
-  py -3 scripts\install_unified.py
+  where py >nul 2>nul
+  if errorlevel 1 (
+    python "%~dp0install.py"
+  ) else (
+    py -3 "%~dp0install.py"
+  )
 )
-set "setup_status=%ERRORLEVEL%"
-if not "%setup_status%"=="0" echo Installation failed. See the error above and README.md.
+if errorlevel 1 (
+  echo Installation failed. See the error above and README.md.
+  pause
+  exit /b 1
+)
 pause
-exit /b %setup_status%

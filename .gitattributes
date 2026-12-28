@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.woff binary
+*.woff2 binary
+*.png binary
+# Build the same XPI from Git on Windows and Unix. The packer reads raw bytes.
+addon/** -text whitespace=cr-at-eol
+runtime/app/static/mathjax/** -text whitespace=cr-at-eol

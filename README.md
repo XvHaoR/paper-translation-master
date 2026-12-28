@@ -1,67 +1,95 @@
-# 论文翻译大师 · Paper Translation Master
+# 论文翻译大师 · 本地解析版 0.4.7
 
-简体中文 · [繁體中文](docs/languages/zh-TW.md) · [English](docs/languages/en.md) · [日本語](docs/languages/ja.md) · [Español](docs/languages/es.md) · [Français](docs/languages/fr.md) · [Deutsch](docs/languages/de.md)
+在 Zotero 里并排阅读 PDF 原文和译文，联动滚动，选中任一侧的句子查看另一侧的对应内容。解析在本机完成，直接读取 PDF 文字层和版面，无需 OCR、GPU 或云端识别密钥。
 
-在 Zotero 里并排读论文原文和译文。选中段落可以回到 PDF，发现图注错位可以移回图下，记不清论文标题时可以用中文描述找回读过的段落。识别结果与译文保存为 Zotero 附件，下次打开可直接阅读。
+**`main` 现在提供本地解析版 0.4.7。** 这一版沿用本地版的版本号，源码和安装入口已移至仓库根目录。需要云端识别、旧版一键安装包或浏览器扩展时，请查看 [0.8.6 源码](https://github.com/XvHaoR/paper-translation-master/tree/v0.8.6) 和 [历史发行版](https://github.com/XvHaoR/paper-translation-master/releases)。两个系列共用同一个 Zotero 插件 ID，不能同时启用。
 
-**当前推荐版本为 0.8.6 正式版。** 本次更新改进了上下文翻译和失败段落补译，增加了原文与译文查找。升级时请运行完整包内的安装脚本，并安装包内 XPI。已有识别结果可以继续使用。
+[安装](#安装) · [使用](#使用) · [升级与已有附件](#升级与已有附件) · [更新记录](CHANGELOG.md) · [构建与测试](#构建与测试)
 
-本机 Codex MCP 支持查看已保存的解析结果和译文。Codex 提出的 OCR 文本、类型、条目标题或摘要修改，由你在 Zotero 中批准后保存。[Codex MCP 连接与审批](docs/CODEX_MCP.md)
+## 本次更新
 
-插件界面支持简体中文、繁體中文、English、日本語、Español、Français 和 Deutsch。默认跟随 Zotero，也可在「设置 → 阅读外观」手动选择，重启后生效。译文目标语言在「文献处理」中单独设置。
+- 按章节分批翻译，根据指代和未完句动态增减相邻原文，继续使用全文概述、术语表和疑点校对。
+- 兼容模型返回的全角编号及公式标记，优先保存有效译文，只对缺失或异常的段落补译。
+- 支持 Chat Completions 和 Responses API，自动处理模型拒绝温度参数的情况。自定义翻译提示词为选填项。
+- 结合文内用词和原页坐标，修复部分大写单词跨行断开、公式边缘符号落入正文的问题。
 
-翻译服务继续读取 Windows 当前代理设置。直连场景下，遇到连接重置等握手故障，可在发送翻译请求前尝试同一域名的其他地址。
+## 安装
 
-| 平台 | 完整安装包 | 解压后运行 |
-| --- | --- | --- |
-| Windows 10／11 x64 | [下载 Windows 版](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.6/paper-translation-master-windows-x64-0.8.6.zip) | `Install.cmd` |
-| macOS 14 及以上，Apple 芯片（M 系列） | [下载 macOS 版](https://github.com/XvHaoR/paper-translation-master/releases/download/v0.8.6/paper-translation-master-macos-arm64-0.8.6.zip) | `Install.command` |
+### 从源码安装
 
-支持 Zotero 7–10。关闭 Zotero，把 ZIP 解压到长期保留的目录，运行上表中的安装文件。重新打开 Zotero，在「工具 → 插件 → 齿轮 → 从文件安装」选择同目录的 XPI。[图文使用教程](docs/TUTORIAL.md) · [macOS 安装说明](docs/MACOS.md) · [发布说明和 SHA-256 校验值](https://github.com/XvHaoR/paper-translation-master/releases/tag/v0.8.6)
+推荐 Windows x64 和 Python 3.13，最低支持 Python 3.12。首次安装需要联网下载依赖。XPI 负责 Zotero 界面，还需要本地 Python 解析环境。
 
-![左侧为示例 PDF，右侧逐段显示识别原文和中文译文](docs/images/bilingual-reader.png)
+1. 下载 [main 源码 ZIP](https://github.com/XvHaoR/paper-translation-master/archive/refs/heads/main.zip) 并解压到长期保留的目录，或克隆此仓库。
+2. 进入包含 `install.py` 的根目录。Windows 双击 `Install.cmd`，或在命令行运行 `python install.py`。脚本会创建 `.venv`、安装固定版本依赖、构建 XPI 并注册解析环境。
+3. 在 Zotero 的「工具 → 插件」打开齿轮菜单，选择从文件安装，选取 `dist/paper-translation-master-0.4.7.xpi`。
+4. 在「工具 → 论文翻译大师 → 设置」点击「检测已安装引擎」。移动安装目录后需要重新运行安装脚本。
 
-## 0.8.6 更新亮点
+在 macOS 或 Linux 上可用 `python3 install.py` 安装，随后在插件设置中指定项目目录 `runtime` 和解释器 `.venv/bin/python`。本版的 Zotero 实机验证在 Windows 上完成。
 
-- **按上下文翻译。** 模型可参考论文标题、摘要、章节和相邻段落。可在「翻译服务」中自定义专业术语与文风，调整思考模式，选择 Chat Completions 或 OpenAI Responses API。
-- **自动补译。** 成功段落保留在缓存里。临时连接失败、空回复和公式标记异常等情况最多追加两轮补译，可能消耗额外接口额度。仍有失败时可以再次点「翻译」继续。
-- **在论文里查找。** 在解析原文或译文中按 Ctrl+F（Mac 用 ⌘F）。逐段双语会同时查找原文与译文，仅译文模式只查找译文。用 Enter 和 Shift+Enter 前后跳转。
-- **阅读操作更一致。** 对照和解析视图共用工具栏。超宽公式可以水平滚动，「复制 LaTeX」按钮留在右侧。改进了外文选区和 PDF 原文的匹配。
-- **减少标签干扰。** 新结果通过附件元数据和 Zotero 原生关联保存。即使清理过旧的 `paperloom:` 标签，插件也会尝试找回能唯一对应到 PDF 的旧结果。[升级说明](docs/MIGRATION.md)
+### 已有 Windows 完整包
 
-## 选择 PDF 处理方式
+若已获得本地解析版 0.4.7 的 Windows x64 完整包，请先完整解压，再执行上面的第 2 至 4 步。安装器会优先使用包内的 Python。GitHub 的源码 ZIP 不含预装的 Python 和第三方依赖。
 
-PaddleOCR-VL 1.8 的识别结果可根据编号图注和 PDF 位置恢复被拆开的组图，保留图注的 PDF 定位。Windows 本地 OCR 也适配 1.8，可另行配置原生 GPU 或 WSL 加速。[1.8 本地部署](docs/INSTALLATION.md#paddleocr-vl-18)
+## 使用
 
-| 论文和设备 | 在设置中选择 | 准备工作 |
-| --- | --- | --- |
-| 能选中文字的 PDF | 直接解析 PDF | 完整包自带解析环境，离线可用 |
-| 扫描件，本机运行模型 | 本地 OCR | 连接已安装的 PaddleOCR 或 RapidOCR；也可配置兼容的本机服务 |
-| 扫描件，使用云端 | 飞桨云端 OCR 或 MinerU 官方云端 | 飞桨云端使用 PaddleOCR-VL 1.8。识别时会上传选中的 PDF。[飞桨令牌](https://aistudio.baidu.com/account/accessToken) · [MinerU 令牌](https://mineru.net/apiManage/token) |
-| 自己运行了 MinerU | MinerU 自部署 | 填写服务地址，有鉴权时填写该服务的密钥 |
+| 目标 | 操作 |
+| --- | --- |
+| 只解析论文 | 打开带文字层的 PDF，选择「解析」。无需配置翻译服务。 |
+| 生成译文 | 在「设置 → 翻译服务」填写接口地址、模型和服务所需的密钥，保存翻译配置，再点击「翻译」。 |
+| 对照阅读 | 选择「对照」，按需开启联动滚动。在原文或译文中选句，可高亮另一侧的对应内容。 |
+| 阅读已有译文 | 点击「看译文」打开已保存的本地附件，不请求翻译模型。 |
+| 离线使用 | 在阅读面板导出 HTML 或 Markdown。原 PDF、解析和译文附件按文献归组。 |
 
-Windows 提供两种可选的本地引擎。PaddleOCR-VL GPU 安装器需要 NVIDIA 独显，至少 8 GB 显存，推荐 12 GB；RapidOCR 使用 CPU，建议至少 8 GB 内存和 5 GB 可用磁盘。Apple 芯片 Mac 可直接使用包内解析和离线检索，做本地 OCR 时需另接兼容的引擎或服务。[Windows GPU 安装器](https://github.com/XvHaoR/paper-translation-master/releases/download/local-ocr-v0.5.0-r1/paper-translation-master-setup-0.5.0-r1.exe) · [Windows CPU 安装器](https://github.com/XvHaoR/paper-translation-master/releases/download/local-ocr-v0.5.0-r1/paper-translation-master-rapidocr-setup-0.5.0-r1.exe) · [完整部署要求](docs/INSTALLATION.md)
+**数据与费用**　解析使用本机文字层，不把 PDF 上传到识别服务。翻译时会把所需文本、上下文和选填提示词发送给你配置的模型服务，可能产生费用。请根据论文的保密要求选择服务。
 
-## 0.8.6 可以做什么
+### 解析范围
 
-- **读与批注**。在同一标签页切换原 PDF、对照和解析视图。逐段双语或仅译文按论文保存。能定位的外文原文选区可写成 Zotero 原生 PDF 高亮和批注；译文选区的批注留在译文中。
-- **校正排版**。拖动识别块调整顺序，改正文、摘要、图注或表注的类型，删除多余子图。已有译文跟随顺序、删除和类别变化。改动文字后可以只补译受影响的段落。
-- **后台识别和翻译**。右键一篇文献可直接识别、翻译全文和标题，或连续执行两项。批量窗口可勾选多篇。翻译使用自己配置的兼容接口，Temperature 留空时使用模型默认值。
-- **按内容找论文**。识别后自动建索引。可以用中文输入记得的线索，查看候选论文、命中片段和原文位置。完整包附带多语种 CPU 检索模型，也支持嵌入 API。
-- **管理本地 OCR**。默认方案设为「本地 OCR」后，工具栏提供预热与关闭。最后一篇任务完成后默认空闲 5 分钟释放模型，等待时间可调。已有结果仍可阅读、翻译和导出。
-- **带走结果**。可导出 HTML、Markdown 和结构化 Excel 表格。识别为 LaTeX 的公式可以直接复制。
+可处理单栏、双栏和混合版面。插件依据原文坐标组织阅读顺序，识别页边行号、页眉、作者信息和脚注，尽量接回跨页、跨栏或被图表隔开的段落。正文里的数字和引用会保留。
 
-[分步图文教程](docs/TUTORIAL.md) · [识别方案与高级配置](docs/UNIFIED_EDITION.md) · [升级已有文库](docs/MIGRATION.md) · [更新记录](CHANGELOG.md)
+行内公式及上下标会尽量保留在译文和 Markdown 中。独立公式可使用原图。表格与表注、共享图注的多面板插图会尝试归组。扫描件和文字层异常的区域保留原图供核对，无法直接翻译图片里的文字。复杂版面仍可能需要人工检查。
 
-批量窗口支持按添加时间排序和按处理状态筛选。设置分为「翻译服务」「文献处理」「阅读外观」和「Codex MCP」。
+## 翻译如何使用全文上下文
 
-## 开发与许可
+在 Zotero 的「论文翻译大师 → 设置 → 翻译服务」中默认勾选「全文上下文增强」。它沿用现有模型和密钥，保存配置后点击「翻译」即可。已保存的旧译文继续保留，首次按新模式翻译可能产生模型费用。「看译文」只打开本地附件。
 
-```bash
-python -m pip install -e ".[dev,layout,semantic]"
-npm ci --prefix tests/dom
-python -m pytest tests/unit tests/integration -q
-python packaging/build_release.py
+1. 本机扫描全文，识别独立摘要、标题下的摘要和同行摘要。结合章节、定义、重复词组及结论等摘录，向已配置的模型请求一次概述和术语表。预分析的正文提示限制在 6,500 字符以内，校验原文后最多保留 20 个术语。
+2. 按章节并行翻译，每批只附带压缩背景、当前章节、相关术语及同节相邻原文。遇到指代或未完句时适当增加前后文，两侧合计最多 600 个字符。预分析暂时不可用时沿用本地摘要和相邻原文。认证失败或地址错误时请先检查配置。
+3. 本地检查数字、引文、公式、术语、重复及可能的漏译。每篇每个译文版本最多额外请求一次校对，选取最多 4 个疑点段落，校对的正文提示不超过 6,400 字符。未通过校验的修订不会覆盖初译，未解决的疑点在译文中标记为待核对。自动核对无法保证语义准确。
+
+关闭开关后仍提取并共享摘要，跳过模型预分析和校对。两种模式分别缓存。切换模式时可能生成新译文，切回已保存的版本时优先复用。仅解析、查看或导出已保存附件不会触发模型翻译。
+
+### 高级设置与重试
+
+- 不需要新增必填项。「翻译服务 → 高级翻译设置」默认收起。接口协议选「自动」时，地址以 `/responses` 结尾会使用 Responses API，其余默认使用 Chat Completions。仅提供通用地址且需要 Responses API 时可手动指定。
+- 模型明确拒绝温度参数时，插件移除该参数并重试，在本次服务运行期间记住相应接口和模型的限制。原有温度设置保留。
+- 「翻译提示词」可选，例如“将 visual grounding 统一译为视觉定位”。它会随翻译请求发送给模型，请避免输入密钥或隐私信息，尽量简短。留空使用默认规则。
+- 对全角编号、分段和公式占位符自动纠正。缺失或重复的段落单独补译，保存有效结果。自动补译设有次数上限，仍不完整的段落可稍后重试。
+- 升级后点击「看译文」仍可离线阅读旧附件。主动点击「翻译」会使用新版配置，首次翻译或修改服务地址、模型、协议、温度、提示词及上下文模式后可能产生新费用。相同原文与配置优先复用缓存。
+
+## 升级与已有附件
+
+- 从本地版 0.4.x 升级时，保留原工作区，在新目录运行安装脚本，再从文件安装新版 XPI。标准安装使用本机的 `PaperTranslationMasterNative` 数据目录。若曾指定其他工作区，先记录并核对原路径与翻译设置。
+- 从 0.8.6 等其他系列切换时，请使用独立目录和 Python 环境。安装器不会自动导入旧版工作区和密钥。请重新检测引擎并核对翻译配置。两个系列独立编号，切换需要手动安装。
+- 旧 PDF、解析与译文附件继续保存在 Zotero。点击「解析 / 重试」可更新旧版自动解析结果。主动翻译时也会检测解析版本，人工编辑过的解析结果不会被自动替换。
+- 插件会将来源明确且有写入权限的顶层结果归入文献父条目。独立 PDF 会创建通用文档父条目。原来的关系记录保存在 Zotero 配置目录下的 `paperloom/attachment-groups-*.json`，原 PDF、批注和附件文件保持不变。
+
+部分 Zotero 环境下首次点击「原文 / 对照 / 解析」可能没有切换，可再次点击。部分内部接口沿用 `ocr` 名称以兼容旧附件，本版不运行识别引擎。
+
+## 构建与测试
+
+在仓库根目录使用安装时创建的虚拟环境。Windows PowerShell 示例见下方，macOS 和 Linux 可将解释器路径换为 `.venv/bin/python` 并设置 `PYTHONPATH=runtime`。JavaScript 测试使用 Node.js 22。
+
+```powershell
+.\.venv\Scripts\python.exe install.py --check
+.\.venv\Scripts\python.exe -m pip install pytest
+$env:PYTHONPATH = "runtime"
+.\.venv\Scripts\python.exe -m pytest tests -q
+node --test tests/test_tasks.cjs tests/test_attachment_groups.cjs tests/test_translation_settings.cjs
+.\.venv\Scripts\python.exe tools/package.py
 ```
 
-原创代码采用 AGPL-3.0-or-later。第三方模型及依赖使用各自的许可证。[构建与发布](docs/RELEASING.md) · [许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+`install.py --check` 只检查环境，不重新注册。单独运行 `python tools/build.py` 可构建 XPI。`tools/package.py` 会检查路径及敏感文件，在 `dist/release/` 生成源码 ZIP、XPI 和 SHA-256 校验值，不包含本机工作区、密钥或论文。
+
+## 许可证与更新
+
+项目采用 [AGPL-3.0-or-later](LICENSE)，保留上游版权。第三方代码和字体见[第三方声明](THIRD_PARTY_NOTICES.md)。本版采用手动更新，插件清单中的回环地址不指向外部更新服务。
