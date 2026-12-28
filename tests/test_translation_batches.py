@@ -108,7 +108,7 @@ def test_custom_prompt_and_protocol_apply_and_invalidate(tmp_path):
     assert saved == tr.load_settings(tmp_path)
     assert saved["llm_prompt"] == config["llm_prompt"].strip()
     assert not any(s in saved["translation_profile"] for s in ["dummy", "grounding"])
-    assert "translation_profile" not in json.loads((tmp_path/"settings.json").read_text())
+    assert "translation_profile" not in json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert tr.profile(saved) == tr.profile({**saved, "llm_api_key":"other", "llm_concurrency":3})
     for key, value in [("llm_model","test"), ("llm_temperature", 1), ("llm_base_url","http://localhost"),
                        ("llm_protocol","chat"), ("llm_prompt","different"), ("llm_context_enabled",False)]:
